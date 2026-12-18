@@ -171,7 +171,12 @@ const APPS: &[AppRule] = &[
         label: "Spotify",
         any: &[Contains("spotify")],
     },
-    // Dev runtimes: one row per runtime. The bridge column carries projects.
+];
+
+/// Dev runtimes: one row per runtime. The bridge column carries projects.
+/// Matched on the process name only: a script that renames itself
+/// (`uvicorn`, `supervisord`) keeps its name rather than becoming `Python`.
+const RUNTIMES: &[AppRule] = &[
     AppRule {
         label: "node",
         any: &[Exact("node"), Exact("node-repl")],
@@ -194,27 +199,25 @@ const APPS: &[AppRule] = &[
 /// the executable basename is tried when the name matches no rule.
 #[derive(Debug, Clone, Copy)]
 pub struct AppMatcher {
-    pub extra: &'static [AppRule],
-    pub match_exe: bool,
+    extra: &'static [AppRule],
+    match_exe: bool,
 }
 
 impl AppMatcher {
-    pub const fn common() -> Self {
-        Self {
-            extra: &[],
-            match_exe: false,
-        }
+    pub const fn new(extra: &'static [AppRule], match_exe: bool) -> Self {
+        Self { extra, match_exe }
     }
 
     /// Canonical app name of a process. Falls back to `name`.
     pub fn canonical(&self, name: &str, exe: &str, cmdline: &str) -> String {
-        if let Some(label) = self.rule_hit(name, cmdline) {
+        if let Some(label) = self.rule_hit(name, cmdline, true) {
             return label;
         }
         if self.match_exe {
+            let exe = exe.strip_suffix(" (deleted)").unwrap_or(exe);
             let base = exe.rsplit('/').next().unwrap_or("");
             if !base.is_empty()
-                && let Some(label) = self.rule_hit(base, cmdline)
+                && let Some(label) = self.rule_hit(base, cmdline, false)
             {
                 return label;
             }
@@ -222,7 +225,7 @@ impl AppMatcher {
         name.to_string()
     }
 
-    fn rule_hit(&self, name: &str, cmdline: &str) -> Option<String> {
+    fn rule_hit(&self, name: &str, cmdline: &str, runtimes: bool) -> Option<String> {
         let lower = name.to_lowercase();
         let first = |rules: &[AppRule]| {
             rules
@@ -239,7 +242,9 @@ impl AppMatcher {
         {
             return Some(app.to_string());
         }
-        first(APPS).or_else(|| first(self.extra))
+        first(APPS)
+            .or_else(|| runtimes.then(|| first(RUNTIMES)).flatten())
+            .or_else(|| first(self.extra))
     }
 }
 
@@ -248,7 +253,7 @@ mod tests {
     use super::*;
 
     fn app(name: &str, cmdline: &str) -> String {
-        AppMatcher::common().canonical(name, "", cmdline)
+        AppMatcher::new(&[], false).canonical(name, "", cmdline)
     }
 
     #[test]
@@ -273,10 +278,7 @@ mod tests {
             label: "Google Chrome",
             any: &[Exact("chrome")],
         }];
-        let linux = AppMatcher {
-            extra: EXTRA,
-            match_exe: true,
-        };
+        let linux = AppMatcher::new(EXTRA, true);
         assert_eq!(
             linux.canonical("chrome", "/opt/google/chrome/chrome", ""),
             "Google Chrome"
@@ -287,7 +289,20 @@ mod tests {
         );
         assert_eq!(linux.canonical("bash", "/usr/bin/bash", ""), "bash");
         assert_eq!(
-            AppMatcher::common().canonical("Isolated Web Co", "/usr/lib/firefox/firefox-bin", ""),
+            linux.canonical("uvicorn", "/usr/bin/python3.12", ""),
+            "uvicorn",
+            "runtimes match the name only"
+        );
+        assert_eq!(
+            linux.canonical("python3", "/usr/bin/python3.12", ""),
+            "Python"
+        );
+        assert_eq!(
+            AppMatcher::new(&[], false).canonical(
+                "Isolated Web Co",
+                "/usr/lib/firefox/firefox-bin",
+                ""
+            ),
             "Isolated Web Co"
         );
     }

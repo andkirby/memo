@@ -397,3 +397,20 @@ fn labels_name_the_platform_metric_in_headers_and_coverage() {
     assert!(text.contains("PSS read 1"), "{text}");
     assert!(row(&text, "memo-fixture").ends_with(&["8.0M", "3.0M", "11.0M"]));
 }
+
+#[test]
+fn help_describes_the_platform_metric() {
+    use clap::CommandFactory;
+    let help = Args::command().render_help().to_string();
+    let labels = crate::platform::labels();
+    // Clap wraps long help; compare without line breaks.
+    let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains(labels.quick_help), "{help}");
+    assert!(flat.contains(labels.sort_help), "{help}");
+    assert_eq!(
+        FOOTPRINT.sort_help,
+        "Sort by total (default: Apple footprint), rss, swap (compressed or swapped), or \
+         name. `footprint` is accepted for total. With --quick, use rss (default) or name"
+    );
+    assert!(PSS.sort_help.contains("PSS + SwapPss") && PSS.sort_help.contains("swap (SwapPss)"));
+}

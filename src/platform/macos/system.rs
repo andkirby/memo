@@ -1,7 +1,6 @@
 //! System memory from vm_stat + sysctl. See ARCHITECTURE.md, "macOS system
 //! memory calculation".
 
-use crate::model::format::parse_size;
 use crate::model::{Segment, SegmentRole, SystemMemory};
 use crate::platform::SystemMemorySource;
 use std::process::Command;
@@ -164,4 +163,21 @@ fn extract_swap_field(text: &str, prefix: &str) -> u64 {
     let rest = &text[idx + prefix.len()..];
     let val = rest.split_whitespace().next().unwrap_or("0");
     parse_size(val)
+}
+
+/// Inverse of `format_size` for tool output such as `1024.00M`. Unknown
+/// values parse as 0.
+fn parse_size(size_str: &str) -> u64 {
+    let size_str = size_str.trim().to_uppercase();
+    let (num_str, multiplier) = if size_str.ends_with('G') {
+        (size_str.trim_end_matches('G'), 1024 * 1024 * 1024)
+    } else if size_str.ends_with('M') {
+        (size_str.trim_end_matches('M'), 1024 * 1024)
+    } else if size_str.ends_with('K') {
+        (size_str.trim_end_matches('K'), 1024)
+    } else {
+        (size_str.trim_end_matches('B'), 1)
+    };
+    let num: f64 = num_str.parse().unwrap_or(0.0);
+    (num * multiplier as f64) as u64
 }

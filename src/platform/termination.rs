@@ -20,7 +20,6 @@ pub struct ProcessIdentity {
     token: Token,
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))] // until pidfd termination
 impl ProcessIdentity {
     pub(crate) fn new(pid: i32, token: Token) -> Self {
         Self { pid, token }

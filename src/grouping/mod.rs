@@ -279,7 +279,7 @@ mod tests {
 
     fn grouper(home: &str) -> Grouper {
         Grouper {
-            apps: AppMatcher::common(),
+            apps: AppMatcher::new(&[], false),
             resolver: ProjectResolver::new(home, &[]),
         }
     }

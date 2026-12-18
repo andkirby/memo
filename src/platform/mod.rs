@@ -54,6 +54,9 @@ pub struct MetricLabels {
     pub group_notes: &'static [&'static str],
     /// Detail popup note under the memory values.
     pub detail_note: &'static str,
+    /// `--quick` and `--sort` help in `memo --help`.
+    pub quick_help: &'static str,
+    pub sort_help: &'static str,
 }
 
 pub trait MemoryProbe: Sync {

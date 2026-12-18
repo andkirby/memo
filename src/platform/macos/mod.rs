@@ -16,7 +16,7 @@ pub static PLATFORM: Platform = Platform {
     memory: &Footprint,
     processes: &Processes,
     system: &system::VmStat,
-    apps: AppMatcher::common(),
+    apps: AppMatcher::new(&[], false),
     project_exclusions: &[
         "/proc",
         "/sys",

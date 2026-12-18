@@ -1,18 +1,21 @@
-//! Linux adapters. Temporary stub: processes come from sysinfo without
-//! threads; deep values and system memory are not read yet.
+//! Linux adapters: PSS from smaps_rollup, /proc/meminfo, procfs process
+//! hooks over sysinfo, and pidfd-based termination.
 
 pub mod identity;
+pub mod meminfo;
+pub mod procfs;
+pub mod smaps;
 
 use super::sysinfo_collect::{self, Hooks};
-use super::{MemoryProbe, MetricLabels, Platform, ProcessSource, SetSemantics, SystemMemorySource};
-use crate::grouping::apps::AppMatcher;
-use crate::model::{ProcessDetail, ProcessMemory, SetMeasurement, SystemMemory};
+use super::{MemoryProbe, MetricLabels, Platform, ProcessSource, SetSemantics};
+use crate::grouping::apps::{AppMatcher, AppRule, Cond};
+use crate::model::{ProcessDetail, ProcessMemory, SetMeasurement};
 
 pub static PLATFORM: Platform = Platform {
     memory: &Smaps,
     processes: &Processes,
-    system: &MemInfo,
-    apps: AppMatcher::common(),
+    system: &meminfo::MemInfo,
+    apps: AppMatcher::new(LINUX_APPS, true),
     project_exclusions: &[
         "/proc",
         "/sys",
@@ -29,14 +32,51 @@ pub static PLATFORM: Platform = Platform {
         "/snap",
         "/opt",
         "/nix/store",
+        // AppImage mounts; Electron apps inside carry a package.json.
+        "/tmp/.mount_*",
     ],
 };
 
+/// Linux executable names of apps the common rules know by macOS names.
+/// Firefox content processes (`Isolated Web Co`) match through their exe,
+/// `firefox-bin`, and the common Firefox rule.
+const LINUX_APPS: &[AppRule] = &[
+    AppRule {
+        label: "Google Chrome",
+        any: &[
+            Cond::Exact("chrome"),
+            Cond::Exact("google-chrome"),
+            Cond::Prefix("chrome_crashpad"),
+        ],
+    },
+    AppRule {
+        label: "Chromium",
+        any: &[Cond::Exact("chromium"), Cond::Exact("chromium-browser")],
+    },
+    AppRule {
+        label: "Microsoft Edge",
+        any: &[Cond::Prefix("msedge")],
+    },
+    AppRule {
+        label: "VS Code",
+        any: &[Cond::Exact("code"), Cond::Exact("code-insiders")],
+    },
+    AppRule {
+        label: "Cursor",
+        any: &[Cond::Exact("cursor")],
+    },
+    AppRule {
+        label: "Windsurf",
+        any: &[Cond::Exact("windsurf")],
+    },
+];
+
+/// `Pss + SwapPss` per process; groups add their members.
 pub struct Smaps;
 
 impl MemoryProbe for Smaps {
-    fn measure_set(&self, _pids: &[i32]) -> anyhow::Result<SetMeasurement> {
-        anyhow::bail!("smaps probe not implemented")
+    fn measure_set(&self, pids: &[i32]) -> anyhow::Result<SetMeasurement> {
+        smaps::measure_set(pids)
     }
 
     fn semantics(&self) -> SetSemantics {
@@ -48,27 +88,13 @@ impl MemoryProbe for Smaps {
     }
 }
 
-pub struct MemInfo;
-
-impl SystemMemorySource for MemInfo {
-    fn read(&self) -> SystemMemory {
-        SystemMemory {
-            total: 0,
-            used: 0,
-            swap_label: "Swap",
-            swap_total: 0,
-            swap_used: 0,
-            segments: Vec::new(),
-        }
-    }
-}
-
 pub struct Processes;
 
 const HOOKS: Hooks = Hooks {
-    // sysinfo lists threads (and kernel threads) as processes on Linux.
-    keep: |p| p.thread_kind().is_none(),
-    name: |p| sysinfo_collect::lossy(p.name()),
+    keep: procfs::is_process,
+    name: procfs::display_name,
+    // sysinfo reads /proc/<pid>/cwd; without permission there is no cwd to
+    // backfill from elsewhere.
     cwd_backfill: Default::default,
 };
 
@@ -77,6 +103,7 @@ impl ProcessSource for Processes {
         sysinfo_collect::collect(&HOOKS, record_identities)
     }
 
+    /// Process metadata from sysinfo alone; the parent comes from sysinfo too.
     fn detail(&self, proc: &ProcessMemory) -> ProcessDetail {
         let base = sysinfo_collect::detail(proc.pid);
         ProcessDetail {

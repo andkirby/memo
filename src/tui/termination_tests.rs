@@ -188,7 +188,6 @@ fn unverified_process_never_opens_a_confirmation() {
     );
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn native_scan_binds_the_current_process() {
     let pid = std::process::id() as i32;

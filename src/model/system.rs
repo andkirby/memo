@@ -5,7 +5,6 @@
 //! segments in order, and pick colors by role.
 
 /// What a segment stands for; decides its color.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // until the meminfo adapter
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SegmentRole {
     /// Process memory (macOS App, Linux anonymous pages).
@@ -17,7 +16,7 @@ pub enum SegmentRole {
     /// Reclaimable file cache.
     Cache,
     /// Shared memory and tmpfs (Linux `Shmem`).
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[allow(dead_code)] // not every platform reports every role
     Shared,
 }
 

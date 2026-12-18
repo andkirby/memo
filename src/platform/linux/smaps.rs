@@ -1,0 +1,121 @@
+//! Per-process PSS from `/proc/<pid>/smaps_rollup`.
+//!
+//! PSS charges each resident page in equal parts to the processes that map
+//! it; `SwapPss` does the same for swapped pages. A process's deep total is
+//! `Pss + SwapPss`, its swapped part `SwapPss`. Because the shares add up, a
+//! group is the sum of its members (`SetSemantics::Additive`). A group still
+//! carries its share of pages it shares with processes outside the group.
+
+use crate::model::{Memory, SetMeasurement};
+use anyhow::{Context, Result, bail};
+use std::fs;
+
+/// Parse a smaps_rollup body. `None` when `Pss` or `SwapPss` is missing
+/// (kernel threads and zombies have an empty rollup).
+pub fn parse_rollup(text: &str) -> Option<Memory> {
+    let (mut pss, mut swap_pss) = (None, None);
+    for line in text.lines() {
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let slot = match key {
+            "Pss" => &mut pss,
+            "SwapPss" => &mut swap_pss,
+            _ => continue,
+        };
+        *slot = parse_kib(rest);
+    }
+    let (pss, swapped) = (pss?, swap_pss?);
+    Some(Memory {
+        total: pss.saturating_add(swapped),
+        swapped,
+    })
+}
+
+/// `"   1234 kB"` → bytes.
+pub fn parse_kib(value: &str) -> Option<u64> {
+    let mut parts = value.split_whitespace();
+    let n: u64 = parts.next()?.parse().ok()?;
+    match parts.next() {
+        Some("kB") | None => Some(n.saturating_mul(1024)),
+        Some(_) => None,
+    }
+}
+
+/// One process: its rollup, or an error when it cannot be read (EACCES for
+/// other users' processes, ENOENT after exit) or has no PSS.
+pub fn read_process(pid: i32) -> Result<Memory> {
+    let path = format!("/proc/{pid}/smaps_rollup");
+    let text = fs::read_to_string(&path).with_context(|| format!("read {path}"))?;
+    parse_rollup(&text).with_context(|| format!("no Pss/SwapPss in {path}"))
+}
+
+/// Read every PID and add the readable ones. Unreadable PIDs are left out of
+/// `pids`; reading none is an error.
+pub fn measure_set(pids: &[i32]) -> Result<SetMeasurement> {
+    let mut read = Vec::new();
+    let mut memory = Memory {
+        total: 0,
+        swapped: 0,
+    };
+    for &pid in pids {
+        if let Ok(m) = read_process(pid) {
+            read.push(pid);
+            memory.total = memory.total.saturating_add(m.total);
+            memory.swapped = memory.swapped.saturating_add(m.swapped);
+        }
+    }
+    if read.is_empty() {
+        bail!("no readable smaps_rollup among {} PIDs", pids.len());
+    }
+    read.sort_unstable();
+    read.dedup();
+    Ok(SetMeasurement { pids: read, memory })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROLLUP: &str = "\
+5e98f5dfe000-7ffd965d5000 ---p 00000000 00:00 0                          [rollup]
+Rss:                2088 kB
+Pss:                 272 kB
+Pss_Dirty:           116 kB
+Pss_Anon:            116 kB
+Swap:                 64 kB
+SwapPss:              32 kB
+Locked:                0 kB
+";
+
+    #[test]
+    fn rollup_total_is_pss_plus_swap_pss() {
+        assert_eq!(
+            parse_rollup(ROLLUP),
+            Some(Memory {
+                total: (272 + 32) * 1024,
+                swapped: 32 * 1024
+            })
+        );
+    }
+
+    #[test]
+    fn missing_fields_are_not_zero() {
+        assert_eq!(parse_rollup(""), None, "kernel threads have no rollup");
+        assert_eq!(parse_rollup("Rss: 4 kB\nPss: 4 kB\n"), None, "no SwapPss");
+        assert_eq!(parse_rollup("Pss: x kB\nSwapPss: 0 kB\n"), None);
+        assert_eq!(parse_kib("  12 kB"), Some(12 * 1024));
+        assert_eq!(parse_kib("12 MB"), None);
+    }
+
+    #[test]
+    fn own_process_is_readable_and_others_are_left_out() {
+        let me = std::process::id() as i32;
+        let m = read_process(me).expect("own smaps_rollup");
+        assert!(m.total > 0 && m.total >= m.swapped);
+        // PID 0 never exists in /proc.
+        let set = measure_set(&[me, 0]).unwrap();
+        assert_eq!(set.pids, vec![me]);
+        assert!(measure_set(&[0]).is_err());
+    }
+}

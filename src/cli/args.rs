@@ -1,6 +1,7 @@
 //! Command-line flags. Flag names and values are the same on every OS.
 
 use crate::grouping::{GroupMode, SortColumn};
+use crate::platform;
 use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
 
 #[derive(Parser, Debug)]
@@ -20,18 +21,15 @@ pub struct Args {
     #[arg(long)]
     pub cli: bool,
 
-    /// RSS-only process scan (requires --cli, skips footprint)
-    #[arg(long, requires = "cli")]
+    // Help names the platform's deep metric.
+    #[arg(long, requires = "cli", help = platform::labels().quick_help)]
     pub quick: bool,
 
     /// Show ungrouped process list
     #[arg(long)]
     pub ps: bool,
 
-    /// Sort by total (default: Apple footprint), rss, swap (compressed or
-    /// swapped), or name. `footprint` is accepted for total.
-    /// With --quick, use rss (default) or name.
-    #[arg(long)]
+    #[arg(long, help = platform::labels().sort_help)]
     pub sort: Option<String>,
 
     /// Group mode for --cli: app, project
