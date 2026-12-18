@@ -48,6 +48,9 @@ pub struct AppGroup {
     pub total_rss: u64,
     /// Deep value for exactly this group's PIDs.
     pub deep: GroupDeep,
+    /// App groups: the distinct projects of their members (display form),
+    /// resolved once when grouping so rendering touches no files.
+    pub projects: Vec<String>,
 }
 
 impl AppGroup {
@@ -102,9 +105,22 @@ impl AppGroup {
     }
 
     /// The bridge column — the *other* view's key, so switching views loses no
-    /// information. Uses the current platform's grouper.
+    /// information: in App mode the projects under an app, in Project mode
+    /// the runtime breakdown.
     pub fn bridge(&self, mode: GroupMode) -> String {
-        Grouper::current().bridge(self, mode)
+        // App groups keep their human formatting ("3 projects"), not token counts.
+        if mode == GroupMode::App && self.kind == GroupKind::App {
+            return match self.projects.as_slice() {
+                [] => String::new(),
+                [one] => one.clone(),
+                many => format!("{} projects", many.len()),
+            };
+        }
+        self.bridge_tokens(mode)
+            .iter()
+            .map(|(f, c)| format!("{}:{}", f, c))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
@@ -159,12 +175,18 @@ impl Grouper {
                 } else {
                     key
                 };
+                let projects = if mode == GroupMode::App {
+                    self.projects_of(&procs)
+                } else {
+                    Vec::new()
+                };
                 let mut g = AppGroup {
                     name,
                     kind,
                     processes: procs,
                     total_rss: 0,
                     deep: GroupDeep::Pending,
+                    projects,
                 };
                 g.recalc();
                 g
@@ -177,6 +199,20 @@ impl Grouper {
                 .then_with(|| a.name.cmp(&b.name))
         });
         result
+    }
+
+    /// Distinct project roots of `processes`, in display form.
+    fn projects_of(&self, processes: &[ProcessMemory]) -> Vec<String> {
+        let mut projects: Vec<String> = Vec::new();
+        for p in processes {
+            if let Some(root) = self.resolver.root(&p.cwd, &p.cmdline) {
+                let short = self.resolver.shorten(&root);
+                if !projects.contains(&short) {
+                    projects.push(short);
+                }
+            }
+        }
+        projects
     }
 
     /// PID sets of every multi-process group in `modes`, largest RSS first,
@@ -196,33 +232,6 @@ impl Grouper {
             }
         }
         keys
-    }
-
-    /// See `AppGroup::bridge`.
-    pub fn bridge(&self, group: &AppGroup, mode: GroupMode) -> String {
-        // App groups keep their human formatting ("3 projects"), not token counts.
-        if mode == GroupMode::App && group.kind == GroupKind::App {
-            let mut projs: Vec<String> = Vec::new();
-            for p in &group.processes {
-                if let Some(r) = self.resolver.root(&p.cwd, &p.cmdline) {
-                    let s = self.resolver.shorten(&r);
-                    if !projs.contains(&s) {
-                        projs.push(s);
-                    }
-                }
-            }
-            return match projs.len() {
-                0 => String::new(),
-                1 => projs[0].clone(),
-                n => format!("{} projects", n),
-            };
-        }
-        group
-            .bridge_tokens(mode)
-            .iter()
-            .map(|(f, c)| format!("{}:{}", f, c))
-            .collect::<Vec<_>>()
-            .join(" ")
     }
 }
 
@@ -388,7 +397,7 @@ mod tests {
         );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "node");
-        assert_eq!(g.bridge(&groups[0], GroupMode::App), "2 projects");
+        assert_eq!(groups[0].bridge(GroupMode::App), "2 projects");
     }
 
     #[test]
@@ -411,10 +420,7 @@ mod tests {
         assert!(groups[0].name.ends_with("self-calendar"));
         assert_eq!(groups[0].processes.len(), 3);
         // runtime breakdown, count-sorted then name-sorted: bun:1 node:1 zsh:1
-        assert_eq!(
-            g.bridge(&groups[0], GroupMode::Project),
-            "bun:1 node:1 zsh:1"
-        );
+        assert_eq!(groups[0].bridge(GroupMode::Project), "bun:1 node:1 zsh:1");
         assert_eq!(
             groups[0].bridge_tokens(GroupMode::Project),
             vec![

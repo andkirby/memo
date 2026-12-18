@@ -130,7 +130,7 @@ pub fn write_process_table_with(
                 "{:<30} {:<7} {:<24} {:<12}",
                 truncate(&g.name, 30),
                 g.processes.len(),
-                truncate(&grouper.bridge(g, mode), 24),
+                truncate(&g.bridge(mode), 24),
                 format_size(g.total_rss)
             )?;
             write_deep_scan_columns(out, args.quick, g.deep)?;

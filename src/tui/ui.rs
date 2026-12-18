@@ -906,6 +906,7 @@ mod tests {
             processes: vec![p(1, "node", 100), p(2, "bun", 50), p(3, "workerd", 25)],
             total_rss: 175,
             deep: GroupDeep::Pending,
+            projects: Vec::new(),
         }
     }
 
@@ -1153,7 +1154,9 @@ mod tests {
 
     #[test]
     fn rendered_app_mode_bridge_shows_projects() {
-        let real_home = std::env::var("HOME").unwrap_or_default();
+        use crate::grouping::apps::AppMatcher;
+        use crate::grouping::project::ProjectResolver;
+        use crate::grouping::{GroupMode, Grouper};
         let tmp = std::env::temp_dir().join(format!("memo-ui-app-{}", std::process::id()));
         let a = tmp.join("projA");
         let b = tmp.join("projB");
@@ -1161,10 +1164,10 @@ mod tests {
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(a.join("package.json"), "{}").unwrap();
         std::fs::write(b.join("Makefile"), "").unwrap();
-        // SAFETY (test): no other running test reads HOME's value.
-        unsafe {
-            std::env::set_var("HOME", &tmp);
-        }
+        let grouper = Grouper {
+            apps: AppMatcher::new(&[], false),
+            resolver: ProjectResolver::new(tmp.to_str().unwrap(), &[]),
+        };
 
         let proc_in = |pid: i32, dir: &std::path::Path| {
             let mut p = ProcessMemory::new(pid, "node".into(), 100);
@@ -1181,13 +1184,7 @@ mod tests {
         ] {
             let mut app = App::new();
             app.group_mode = GroupMode::App;
-            app.groups = vec![AppGroup {
-                name: "node".into(),
-                kind: GroupKind::App,
-                processes: procs,
-                total_rss: 100,
-                deep: GroupDeep::Pending,
-            }];
+            app.groups = grouper.group(&procs, GroupMode::App);
             let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
             terminal
                 .draw(|f| render_process_table(f, &mut app, f.area()))
@@ -1202,10 +1199,6 @@ mod tests {
                 expected,
                 line
             );
-        }
-
-        unsafe {
-            std::env::set_var("HOME", &real_home);
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }
