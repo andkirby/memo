@@ -1,7 +1,8 @@
-use crate::app::{App, DeepPhase, SortColumn, TerminationTarget};
-use crate::deep::{self, Metric, ProcessDeep};
-use crate::group::GroupMode;
-use crate::scanner::format_size;
+use super::app::{App, TerminationTarget};
+use crate::grouping::{GroupMode, SortColumn};
+use crate::model::memory::{group_cell, process_cell};
+use crate::model::{Metric, ProcessDeep, SegmentRole, format_size};
+use crate::scan::DeepPhase;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
@@ -72,20 +73,15 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
         let bar_width = inner.width as usize;
 
         // ── RAM segmented bar (btop style) ──
-        let total = mem.total_bytes.max(1) as f64;
-        let app_pct = mem.app_memory as f64 / total;
-        let wired_pct = mem.wired as f64 / total;
-        let comp_pct = mem.compressed as f64 / total;
-        let cache_pct = mem.cache as f64 / total;
-        let used_pct = app_pct + wired_pct + comp_pct + cache_pct;
+        let total = mem.total.max(1) as f64;
+        let segments: Vec<(f64, Color)> = mem
+            .segments
+            .iter()
+            .map(|s| (s.bytes as f64 / total, segment_color(s.role)))
+            .collect();
+        let used_pct: f64 = segments.iter().map(|(pct, _)| pct).sum();
 
         // Build segmented bar with unicode block characters
-        let segments = [
-            (app_pct, Color::Rgb(220, 120, 60)),   // warm orange — app
-            (wired_pct, Color::Rgb(70, 180, 220)), // cyan — wired
-            (comp_pct, Color::Rgb(180, 100, 220)), // purple — compressed
-            (cache_pct, Color::Rgb(80, 180, 120)), // green — cache
-        ];
         let filled: usize = (used_pct * bar_width as f64).round() as usize;
         let empty = bar_width.saturating_sub(filled);
 
@@ -109,7 +105,7 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(Paragraph::new(ram_bar), cols[0]);
 
         // RAM label line
-        let ram_label = Line::from(vec![
+        let mut label_spans = vec![
             Span::styled(
                 " Mem ",
                 Style::default()
@@ -130,38 +126,25 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
             ),
             Span::raw("  "),
             Span::styled(
-                format!(
-                    "{} / {}",
-                    format_size(mem.used_bytes),
-                    format_size(mem.total_bytes)
-                ),
+                format!("{} / {}", format_size(mem.used), format_size(mem.total)),
                 Style::default().fg(Color::Rgb(180, 180, 190)),
             ),
             Span::raw("    "),
-            Span::styled("■", Style::default().fg(Color::Rgb(220, 120, 60))),
-            Span::styled(
-                format!(" App {}", format_size(mem.app_memory)),
+        ];
+        for (i, segment) in mem.segments.iter().enumerate() {
+            if i > 0 {
+                label_spans.push(Span::raw("  "));
+            }
+            label_spans.push(Span::styled(
+                "■",
+                Style::default().fg(segment_color(segment.role)),
+            ));
+            label_spans.push(Span::styled(
+                format!(" {} {}", segment.label, format_size(segment.bytes)),
                 Style::default().fg(Color::Rgb(140, 140, 150)),
-            ),
-            Span::raw("  "),
-            Span::styled("■", Style::default().fg(Color::Rgb(70, 180, 220))),
-            Span::styled(
-                format!(" Wired {}", format_size(mem.wired)),
-                Style::default().fg(Color::Rgb(140, 140, 150)),
-            ),
-            Span::raw("  "),
-            Span::styled("■", Style::default().fg(Color::Rgb(180, 100, 220))),
-            Span::styled(
-                format!(" Compressed {}", format_size(mem.compressed)),
-                Style::default().fg(Color::Rgb(140, 140, 150)),
-            ),
-            Span::raw("  "),
-            Span::styled("■", Style::default().fg(Color::Rgb(80, 180, 120))),
-            Span::styled(
-                format!(" Cache {}", format_size(mem.cache)),
-                Style::default().fg(Color::Rgb(140, 140, 150)),
-            ),
-        ]);
+            ));
+        }
+        let ram_label = Line::from(label_spans);
         f.render_widget(Paragraph::new(ram_label), cols[1]);
 
         // ── Swap bar ──
@@ -204,7 +187,7 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
         };
         let swap_label = Line::from(vec![
             Span::styled(
-                " Disk swap ",
+                format!(" {} ", mem.swap_label),
                 Style::default()
                     .fg(Color::Rgb(70, 180, 220))
                     .add_modifier(Modifier::BOLD),
@@ -243,11 +226,12 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
                 {
                     let (measured, unavailable) = app.deep_coverage();
                     format!(
-                        "{} {} · {} procs · {} RSS sum · footprint read {} · n/a {}{}",
+                        "{} {} · {} procs · {} RSS sum · {} {} · n/a {}{}",
                         app.groups.len(),
                         noun,
                         app.all_processes.len(),
                         format_size(app.total_phys),
+                        app.labels.read,
                         measured,
                         unavailable,
                         warning,
@@ -289,8 +273,8 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
         "PROCS".to_string(),
         bridge_header.to_string(),
         format!("ΣRSS{}", arrow(SortColumn::Physical)),
-        format!("CMP/SWP{}", arrow(SortColumn::CompressedOrSwapped)),
-        format!("FOOTPRINT{}", arrow(SortColumn::Footprint)),
+        format!("{}{}", app.labels.swapped_short, arrow(SortColumn::Swapped)),
+        format!("{}{}", app.labels.total_header, arrow(SortColumn::Total)),
     ];
     let header_cells = header_row.iter().enumerate().map(|(i, h)| {
         if i == 2 {
@@ -340,12 +324,12 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
                 Style::default().fg(Color::Green),
             ),
             right(
-                deep::group_cell(group.deep, Metric::CompressedOrSwapped),
-                compressed_or_swapped_color(group.compressed_or_swapped()),
+                group_cell(group.deep, Metric::Swapped),
+                swapped_color(group.swapped()),
             ),
             right(
-                deep::group_cell(group.deep, Metric::Footprint),
-                total_color(group.footprint()),
+                group_cell(group.deep, Metric::Total),
+                total_color(group.total()),
             ),
         ])
         .height(1);
@@ -375,12 +359,12 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
                         .style(Style::default().fg(Color::DarkGray)),
                     right(format_size(proc.rss), Style::default().fg(Color::Green)),
                     right(
-                        deep::process_cell(proc.deep, Metric::CompressedOrSwapped),
-                        compressed_or_swapped_color(proc.compressed_or_swapped()),
+                        process_cell(proc.deep, Metric::Swapped),
+                        swapped_color(proc.swapped()),
                     ),
                     right(
-                        deep::process_cell(proc.deep, Metric::Footprint),
-                        total_color(proc.footprint()),
+                        process_cell(proc.deep, Metric::Total),
+                        total_color(proc.total()),
                     ),
                 ])
                 .height(1);
@@ -502,7 +486,17 @@ fn fit_bridge_tokens(tokens: &[(String, usize)], width: usize) -> String {
     "…".to_string()
 }
 
-fn compressed_or_swapped_color(bytes: Option<u64>) -> Style {
+fn segment_color(role: SegmentRole) -> Color {
+    match role {
+        SegmentRole::Apps => Color::Rgb(220, 120, 60), // warm orange
+        SegmentRole::Kernel => Color::Rgb(70, 180, 220), // cyan
+        SegmentRole::Compressed => Color::Rgb(180, 100, 220), // purple
+        SegmentRole::Cache => Color::Rgb(80, 180, 120), // green
+        SegmentRole::Shared => Color::Rgb(220, 200, 90), // yellow
+    }
+}
+
+fn swapped_color(bytes: Option<u64>) -> Style {
     let Some(bytes) = bytes else {
         return Style::default().fg(Color::DarkGray); // pending or unavailable
     };
@@ -517,7 +511,7 @@ fn compressed_or_swapped_color(bytes: Option<u64>) -> Style {
     }
 }
 
-/// Color for the footprint — warm gradient from cool to hot
+/// Color for the deep total — warm gradient from cool to hot
 /// < 500M → teal, 500M-1G → green, 1-2G → yellow, 2-4G → orange, > 4G → red
 fn total_color(bytes: Option<u64>) -> Style {
     let Some(bytes) = bytes else {
@@ -606,7 +600,7 @@ fn render_status(f: &mut Frame, app: &mut App, area: Rect) {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .title("Deep Analysis (footprint)"),
+                    .title(format!("Deep Analysis ({})", app.labels.source)),
             )
             .gauge_style(Style::default().fg(Color::Cyan))
             .percent(pct.min(100))
@@ -762,10 +756,13 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
         f.render_widget(Paragraph::new(parent_text), chunks[2]);
 
         // Memory values come from the same scan as the table row.
+        let labels = app.labels;
         let deep_value = |metric| match details.deep {
             ProcessDeep::Pending => "measuring…".to_string(),
-            ProcessDeep::Unavailable => "unavailable (footprint could not read it)".to_string(),
-            ProcessDeep::Measured(_) => deep::process_cell(details.deep, metric),
+            ProcessDeep::Unavailable => {
+                format!("unavailable ({} could not read it)", labels.source)
+            }
+            ProcessDeep::Measured(_) => process_cell(details.deep, metric),
         };
         let mem_text = vec![
             Line::from(Span::styled(
@@ -779,22 +776,18 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
                 Span::styled(format_size(details.rss), Style::default().fg(Color::Green)),
             ]),
             Line::from(vec![
-                Span::raw("Footprint:             "),
+                Span::raw(format!("{:<23}", format!("{}: ", labels.total_name))),
                 Span::styled(
-                    deep_value(Metric::Footprint),
+                    deep_value(Metric::Total),
                     Style::default().fg(Color::Magenta),
                 ),
             ]),
             Line::from(vec![
-                Span::raw("Compressed or swapped: "),
-                Span::styled(
-                    deep_value(Metric::CompressedOrSwapped),
-                    Style::default().fg(Color::Red),
-                ),
+                Span::raw(format!("{:<23}", format!("{}: ", labels.swapped_name))),
+                Span::styled(deep_value(Metric::Swapped), Style::default().fg(Color::Red)),
             ]),
             Line::from(Span::styled(
-                "Footprint includes memory shared with other processes. A group row counts it once, \
-                 so it can be less than the sum of its processes.",
+                labels.detail_note,
                 Style::default().fg(Color::DarkGray),
             )),
         ];
@@ -833,9 +826,9 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::deep::GroupDeep;
-    use crate::group::GroupKind;
-    use crate::scanner::ProcessMemory;
+    use crate::grouping::{AppGroup, GroupKind};
+    use crate::model::{GroupDeep, Memory, ProcessMemory};
+    use crate::platform::labels::FOOTPRINT;
     use ratatui::{Terminal, backend::TestBackend};
 
     // ─── fit_bridge_tokens ──────────────────────────────────────────
@@ -901,19 +894,18 @@ mod tests {
 
     // ─── Rendered column width (TestBackend, amendment 2) ──────────
 
-    fn bridge_group() -> crate::group::AppGroup {
+    fn bridge_group() -> AppGroup {
         let p = |pid: i32, name: &str, rss: u64| {
             let mut x = ProcessMemory::new(pid, name.to_string(), rss);
             x.cmdline = format!("{} serve", name);
             x
         };
-        crate::group::AppGroup {
+        AppGroup {
             name: "~/demo".into(),
             kind: GroupKind::Project,
             processes: vec![p(1, "node", 100), p(2, "bun", 50), p(3, "workerd", 25)],
             total_rss: 175,
             deep: GroupDeep::Pending,
-            thread_count: 3,
         }
     }
 
@@ -985,6 +977,7 @@ mod tests {
     #[test]
     fn header_shows_active_sort_arrow() {
         let mut app = App::new();
+        app.labels = &FOOTPRINT;
         app.groups = vec![bridge_group()];
         let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
         terminal
@@ -1007,19 +1000,18 @@ mod tests {
 
     #[test]
     fn rendered_rows_distinguish_pending_unavailable_partial_and_zero() {
-        use crate::footprint::Memory;
         let mib = 1024 * 1024;
         let mut group = bridge_group();
         group.processes[0].deep = ProcessDeep::Measured(Memory {
-            footprint: 0,
-            compressed_or_swapped: 0,
+            total: 0,
+            swapped: 0,
         });
         group.processes[1].deep = ProcessDeep::Unavailable;
         group.processes[2].deep = ProcessDeep::Pending;
         group.deep = GroupDeep::Partial {
             memory: Memory {
-                footprint: 52 * mib,
-                compressed_or_swapped: 28 * mib,
+                total: 52 * mib,
+                swapped: 28 * mib,
             },
             measured: 1,
             members: 3,
@@ -1189,13 +1181,12 @@ mod tests {
         ] {
             let mut app = App::new();
             app.group_mode = GroupMode::App;
-            app.groups = vec![crate::group::AppGroup {
+            app.groups = vec![AppGroup {
                 name: "node".into(),
-                kind: crate::group::GroupKind::App,
+                kind: GroupKind::App,
                 processes: procs,
                 total_rss: 100,
                 deep: GroupDeep::Pending,
-                thread_count: 1,
             }];
             let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
             terminal

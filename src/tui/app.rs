@@ -1,10 +1,9 @@
-use crate::deep::{GroupDeep, GroupKey, ProcessDeep};
-use crate::group::{AppGroup, GroupMode};
-use crate::scanner::{ProcessMemory, SystemMemory};
-use crate::termination::ProcessIdentity;
+use crate::grouping::{AppGroup, GroupMode, SortColumn};
+use crate::model::{GroupDeep, GroupKey, ProcessDeep, ProcessDetail, ProcessMemory, SystemMemory};
+use crate::platform::{self, MetricLabels, termination::ProcessIdentity};
+use crate::scan::DeepProgress;
 use ratatui::layout::Rect;
 use ratatui::widgets::TableState;
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
@@ -40,93 +39,6 @@ impl RowMap {
     }
 }
 
-// ─── Sort ───────────────────────────────────────────────────────────────────
-
-/// `Physical` sorts by RSS. `Footprint` (CLI `--sort total`) and
-/// `CompressedOrSwapped` sort by Apple footprint values; rows without a value
-/// (pending or unavailable) come last in either direction. Partial groups
-/// sort by their lower bound.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SortColumn {
-    Name,
-    Physical,
-    CompressedOrSwapped,
-    Footprint,
-}
-
-fn directed(order: Ordering, descending: bool) -> Ordering {
-    if descending { order.reverse() } else { order }
-}
-
-fn known_first(a: Option<u64>, b: Option<u64>, descending: bool) -> Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) => directed(a.cmp(&b), descending),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
-    }
-}
-
-impl SortColumn {
-    pub fn compare_groups(self, a: &AppGroup, b: &AppGroup, descending: bool) -> Ordering {
-        match self {
-            Self::Name => directed(a.name.cmp(&b.name), descending),
-            Self::Physical => directed(a.total_rss.cmp(&b.total_rss), descending),
-            Self::CompressedOrSwapped => known_first(
-                a.compressed_or_swapped(),
-                b.compressed_or_swapped(),
-                descending,
-            ),
-            Self::Footprint => known_first(a.footprint(), b.footprint(), descending),
-        }
-        // Equal or missing values (e.g. before the deep scan ends) keep RSS order.
-        .then_with(|| b.total_rss.cmp(&a.total_rss))
-        .then_with(|| a.name.cmp(&b.name))
-    }
-
-    pub fn compare_processes(
-        self,
-        a: &ProcessMemory,
-        b: &ProcessMemory,
-        descending: bool,
-    ) -> Ordering {
-        match self {
-            Self::Name => directed(a.name.cmp(&b.name), descending),
-            Self::Physical => directed(a.rss.cmp(&b.rss), descending),
-            Self::CompressedOrSwapped => known_first(
-                a.compressed_or_swapped(),
-                b.compressed_or_swapped(),
-                descending,
-            ),
-            Self::Footprint => known_first(a.footprint(), b.footprint(), descending),
-        }
-        .then_with(|| b.rss.cmp(&a.rss))
-    }
-}
-
-// ─── View mode ──────────────────────────────────────────────────────────────
-// ViewMode { Overview, Ps } removed — see ADR 0001. The TUI's old Tab toggle
-// only relabelled the title; both modes rendered app-grouped data. Replaced by
-// GroupMode { App, Project } which actually changes the grouping key.
-
-// ─── Process detail (for popup) ────────────────────────────────────────────
-
-pub struct ProcessDetail {
-    pub pid: i32,
-    pub name: String,
-    pub cmd: Vec<String>,
-    pub exe: String,
-    pub cwd: String,
-    pub status: String,
-    pub start_time: u64,
-    pub cpu_usage: f32,
-    // Memory — from the scan, not re-fetched. `deep` follows later results.
-    pub rss: u64,
-    pub deep: ProcessDeep,
-    pub parent_pid: Option<i32>,
-    pub parent_cmd: Option<String>,
-}
-
 pub struct TerminationTarget {
     pub name: String,
     identity: ProcessIdentity,
@@ -142,6 +54,8 @@ impl TerminationTarget {
 
 pub struct App {
     pub should_quit: bool,
+    /// Names of the deep metric on this platform.
+    pub labels: &'static MetricLabels,
     pub group_mode: GroupMode,
     pub system_memory: Option<SystemMemory>,
     pub groups: Vec<AppGroup>,
@@ -159,11 +73,11 @@ pub struct App {
     pub is_loading: bool,
     /// Identifies the current scan; events from older scans are ignored.
     pub scan_id: u64,
-    /// Footprint calls finished / planned in the current phase.
+    /// Probe calls finished / planned in the current phase.
     pub deep_scan_progress: Option<DeepProgress>,
     /// Group measurements of the current scan, by PID set.
     pub group_measurements: HashMap<GroupKey, GroupDeep>,
-    /// True once every planned footprint call of the scan has finished.
+    /// True once every planned measurement of the scan has finished.
     pub deep_settled: bool,
     pub status_message: Option<String>,
     pub pending_termination: Option<TerminationTarget>,
@@ -176,23 +90,11 @@ pub struct App {
     pub total_phys: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DeepProgress {
-    pub phase: DeepPhase,
-    pub done: usize,
-    pub total: usize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeepPhase {
-    Processes,
-    Groups,
-}
-
 impl App {
     pub fn new() -> Self {
         Self {
             should_quit: false,
+            labels: platform::labels(),
             group_mode: GroupMode::Project,
             system_memory: None,
             groups: Vec::new(),
@@ -203,7 +105,7 @@ impl App {
             selected_key: None,
             row_map: RowMap::new(),
             table_area: Rect::default(),
-            sort_column: SortColumn::Footprint,
+            sort_column: SortColumn::Total,
             sort_desc: true,
             last_click: None,
             is_loading: false,
@@ -378,7 +280,7 @@ impl App {
 
     pub fn recalculate_from(&mut self, processes: &[ProcessMemory]) {
         self.total_phys = processes.iter().map(|p| p.rss).sum();
-        self.groups = crate::group::group_processes(processes, self.group_mode);
+        self.groups = crate::grouping::group_processes(processes, self.group_mode);
         self.resolve_group_deep();
         self.sort_groups();
     }
@@ -440,7 +342,7 @@ impl App {
         self.sort_groups();
     }
 
-    /// Processes with a footprint value, and processes footprint could not read.
+    /// Processes with a deep value, and processes the probe could not read.
     pub fn deep_coverage(&self) -> (usize, usize) {
         let measured = self
             .all_processes
@@ -683,11 +585,11 @@ mod tests {
 
     // ─── Sorting ────────────────────────────────────────────────────
 
-    fn pm(pid: i32, name: &str, rss: u64, footprint: u64) -> ProcessMemory {
+    fn pm(pid: i32, name: &str, rss: u64, total: u64) -> ProcessMemory {
         let mut p = ProcessMemory::new(pid, name.to_string(), rss);
-        p.deep = ProcessDeep::Measured(crate::footprint::Memory {
-            footprint,
-            compressed_or_swapped: footprint / 2,
+        p.deep = ProcessDeep::Measured(crate::model::Memory {
+            total,
+            swapped: total / 2,
         });
         p
     }
@@ -699,10 +601,10 @@ mod tests {
             pm(3, "node", 50, 250),
             pm(2, "node", 50, 250), // footprint tie — pid tie-break
         ];
-        App::sort_children(&mut procs, &SortColumn::Footprint, true);
+        App::sort_children(&mut procs, &SortColumn::Total, true);
         assert_eq!([procs[0].pid, procs[1].pid, procs[2].pid], [2, 3, 1]);
         // Ascending direction flips the key but keeps the pid tie-break ascending.
-        App::sort_children(&mut procs, &SortColumn::Footprint, false);
+        App::sort_children(&mut procs, &SortColumn::Total, false);
         assert_eq!([procs[0].pid, procs[1].pid, procs[2].pid], [1, 2, 3]);
     }
 
@@ -714,7 +616,7 @@ mod tests {
         pending.deep = ProcessDeep::Pending;
         let mut procs = vec![unread, pm(1, "a", 1, 10), pending, pm(2, "b", 1, 0)];
         for desc in [true, false] {
-            for col in [SortColumn::Footprint, SortColumn::CompressedOrSwapped] {
+            for col in [SortColumn::Total, SortColumn::Swapped] {
                 App::sort_children(&mut procs, &col, desc);
                 let pids: Vec<_> = procs.iter().map(|p| p.pid).collect();
                 let measured = if desc { [1, 2] } else { [2, 1] };
@@ -730,7 +632,7 @@ mod tests {
 
     #[test]
     fn scan_results_update_groups_without_mixing_scans() {
-        use crate::footprint::Memory;
+        use crate::model::Memory;
         let mut app = App::new();
         app.group_mode = GroupMode::App;
         let scan = app.start_scan();
@@ -741,10 +643,7 @@ mod tests {
             ProcessMemory::new(2, "Opera Helper".into(), 100),
             ProcessMemory::new(3, "Slack".into(), 10),
         ]);
-        let m = |footprint| Memory {
-            footprint,
-            compressed_or_swapped: 1,
-        };
+        let m = |total| Memory { total, swapped: 1 };
         app.apply_process_deep(&[
             (1, ProcessDeep::Measured(m(40))),
             (2, ProcessDeep::Measured(m(40))),

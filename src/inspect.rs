@@ -6,7 +6,7 @@
 //! only: a process belongs when its resolvable cwd is the scope or a
 //! descendant. Membership uses cwd only. Output includes RSS only.
 
-use crate::scanner::ProcessMemory;
+use crate::model::{ProcessMemory, format_size};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -94,7 +94,7 @@ pub fn find_scope(start: &Path) -> Result<InspectScope, InspectError> {
             });
         }
         if fallback.is_none()
-            && let Some(marker) = crate::group::MARKERS
+            && let Some(marker) = crate::grouping::project::MARKERS
                 .iter()
                 .find(|marker| **marker != ".git" && dir.join(marker).exists())
         {
@@ -305,7 +305,7 @@ pub fn run(args: InspectArgs) -> i32 {
         Err(e) => return fail(&e),
     };
 
-    let mut processes = crate::collect_processes(false);
+    let mut processes = crate::platform::current().processes.collect(false);
     if processes.is_empty() {
         return fail(&InspectError::ScanFailed);
     }
@@ -340,7 +340,7 @@ fn print_report(r: &InspectReport) {
         r.observed_at,
         r.duration_ms,
         r.total_processes,
-        crate::scanner::format_size(r.total_rss),
+        format_size(r.total_rss),
         r.omitted
     );
     if r.total_processes == 0 {
@@ -353,7 +353,7 @@ fn print_report(r: &InspectReport) {
             "{:<8} {:<24} {:>10}  {}",
             p.pid,
             clip(&p.name, 24),
-            crate::scanner::format_size(p.rss),
+            format_size(p.rss),
             p.command
         );
     }

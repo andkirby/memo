@@ -1,6 +1,7 @@
-use super::{App, ProcessMemory, handle_termination_key, ui};
-use crate::group::GroupMode;
-use crate::termination::ProcessIdentity;
+use super::{app::App, handle_termination_key, ui};
+use crate::grouping::GroupMode;
+use crate::model::ProcessMemory;
+use crate::platform::termination::ProcessIdentity;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
 use std::io;
@@ -191,8 +192,8 @@ fn unverified_process_never_opens_a_confirmation() {
 #[test]
 fn native_scan_binds_the_current_process() {
     let pid = std::process::id() as i32;
-    let identity = crate::termination::process_identity(pid).unwrap();
-    let processes = crate::collect_processes(true);
+    let identity = crate::platform::termination::process_identity(pid).unwrap();
+    let processes = crate::platform::current().processes.collect(true);
     assert_eq!(
         processes
             .iter()

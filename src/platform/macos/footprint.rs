@@ -12,26 +12,7 @@ use std::fs;
 use std::process::{Command, Stdio};
 use uuid::Uuid;
 
-/// Memory of one measured PID set, in bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Memory {
-    /// Apple's `total footprint`: dirty memory of the set, shared memory
-    /// counted once. Includes the compressed or swapped part below.
-    pub footprint: u64,
-    /// `summary.total.swapped`: the part of `footprint` held in the
-    /// compressor or in disk swap. Apple's JSON key covers both.
-    pub compressed_or_swapped: u64,
-}
-
-/// Result of one `footprint` invocation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetMeasurement {
-    /// PIDs present in the output. `footprint` exits 0 and leaves `errors`
-    /// empty when it cannot read some requested PIDs (it only reports them on
-    /// stderr), so callers compare this list with the request.
-    pub pids: Vec<i32>,
-    pub memory: Memory,
-}
+use crate::model::{Memory, SetMeasurement};
 
 #[derive(Debug, Deserialize)]
 struct FootprintOutput {
@@ -113,8 +94,8 @@ pub(crate) fn parse_set(content: &str) -> Result<SetMeasurement> {
     Ok(SetMeasurement {
         pids,
         memory: Memory {
-            footprint: output.total_footprint.saturating_mul(unit),
-            compressed_or_swapped: output.summary.total.swapped.saturating_mul(unit),
+            total: output.total_footprint.saturating_mul(unit),
+            swapped: output.summary.total.swapped.saturating_mul(unit),
         },
     })
 }
@@ -146,8 +127,8 @@ mod tests {
         assert_eq!(
             m.memory,
             Memory {
-                footprint: 50,
-                compressed_or_swapped: 30
+                total: 50,
+                swapped: 30
             }
         );
     }
@@ -162,8 +143,8 @@ mod tests {
         assert_eq!(
             m.memory,
             Memory {
-                footprint: 32768,
-                compressed_or_swapped: 16384
+                total: 32768,
+                swapped: 16384
             }
         );
 
@@ -245,21 +226,21 @@ mod tests {
                 libc::waitpid(*pid, std::ptr::null_mut(), 0);
             }
 
-            assert_eq!(both.pids, crate::deep::group_key(children.iter().copied()));
-            let sum = alone[0].footprint + alone[1].footprint;
+            assert_eq!(both.pids, crate::model::group_key(children.iter().copied()));
+            let sum = alone[0].total + alone[1].total;
             for m in &alone {
                 assert!(
-                    m.footprint >= SHARED as u64,
+                    m.total >= SHARED as u64,
                     "each child alone holds the region: {alone:?}"
                 );
             }
             assert!(
-                sum - both.memory.footprint >= SHARED as u64 - 8 * MIB,
+                sum - both.memory.total >= SHARED as u64 - 8 * MIB,
                 "the pair counts the region once: alone {alone:?}, both {:?}",
                 both.memory
             );
             assert!(
-                both.memory.footprint >= alone[0].footprint.max(alone[1].footprint) - 8 * MIB,
+                both.memory.total >= alone[0].total.max(alone[1].total) - 8 * MIB,
                 "a set is at least its largest member: alone {alone:?}, both {:?}",
                 both.memory
             );
