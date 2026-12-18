@@ -12,3 +12,12 @@
   [macOS signing steps](README.md#install), and verify `memo --version`.
 - Set `CARGO_TARGET_DIR` to a disposable directory for one-off builds or tests
   that can be cleaned separately.
+
+## Git hooks
+
+- Hooks are managed by [lefthook](https://lefthook.dev) via `lefthook.yml`.
+  Run `lefthook install` once per clone.
+- `pre-commit` runs `cargo fmt --check` when `.rs` files are staged.
+- `pre-push` runs `cargo clippy --all-targets --locked -- -D warnings` and
+  `cargo test --locked`. Set `CARGO_TARGET_DIR` to a disposable directory to
+  keep these builds out of `target/`.
