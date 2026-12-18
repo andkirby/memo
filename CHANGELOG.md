@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Linux support for the TUI, `--cli`, `--ps`, `--quick` and `memo inspect`.
+  Deep values are `Pss + SwapPss` from `/proc/<pid>/smaps_rollup`, labelled
+  PSS+SWAP and SWAPPED (SWAP in the TUI). A group row adds up its processes'
+  PSS. System memory comes from `/proc/meminfo`. Force-quit uses a pidfd
+  bound to the process start time (Linux 5.3 or later).
+- Release binaries `memo-linux-x86_64` and `memo-linux-arm64`. CI runs on
+  macOS and Linux.
+
+### Changed
+
+- Projects outside `$HOME` (for example `/Volumes/dev/x`) now resolve in
+  project mode. OS system paths are never projects.
+- `--sort` and `--quick` help describe the platform's metric.
+
+### Fixed
+
+- `memo --cli | head` no longer prints "Error: Broken pipe".
+- Long multibyte process or project names no longer crash the CLI tables.
+
 ## [0.4.1] - 2026-11-27
 
 ### Fixed

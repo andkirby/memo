@@ -1,5 +1,17 @@
 # Memo agent notes
 
+## Toolchain and platforms
+
+- memo builds for macOS and Linux. Platform code lives in `src/platform/`
+  (see [ADR 0002](docs/adr/0002-platform-ports-and-linux-memory.md)); keep
+  `cfg(target_os)` out of core modules.
+- On a Linux host where `~/.cargo/bin` is not on PATH, run
+  `export PATH=$HOME/.cargo/bin:$PATH`.
+- Type-check the macOS side from Linux (no linking):
+  `rustup target add aarch64-apple-darwin`, then
+  `cargo clippy --all-targets --locked --target aarch64-apple-darwin -- -D warnings`.
+  CI checks the other OS natively.
+
 ## Cargo build space
 
 - Check usage with `du -sh target` and preview a full cleanup with

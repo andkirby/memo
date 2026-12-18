@@ -1,4 +1,4 @@
-# memo — macOS memory usage analyzer
+# memo — memory usage analyzer for macOS and Linux
 
 A terminal tool that shows **where process memory goes** — grouped by
 **app** (100 Chrome processes → one row) or by **project** (every runtime a
@@ -15,10 +15,14 @@ Opera                          59                               5.9G         13.
 Telegram                       1                                191.0M       171.5M                362.5M
 ```
 
-FOOTPRINT is Apple's `footprint` for the row's processes as one set: memory
-they share counts once. COMPRESSED OR SWAPPED is the part of it that is
-compressed in RAM or swapped to disk. RSS SUM adds each process's resident
-memory, so shared pages count once per process.
+On macOS, FOOTPRINT is Apple's `footprint` for the row's processes as one
+set: memory they share counts once. COMPRESSED OR SWAPPED is the part of it
+that is compressed in RAM or swapped to disk. RSS SUM adds each process's
+resident memory, so shared pages count once per process.
+
+On Linux the same columns are PSS+SWAP (`Pss + SwapPss` from
+`/proc/<pid>/smaps_rollup`) and SWAPPED (`SwapPss`). See
+[Linux](#linux) for how they differ.
 
 ## Why
 
@@ -39,12 +43,13 @@ instrumentation) and merges all runtimes of a project into a single row.
 Download from [releases](https://github.com/andkirby/memo/releases), or one-liner:
 
 ```bash
-# Pick the slice for your Mac, then drop it on your PATH.
-arch=$(uname -m)
-case "$arch" in
-  arm64)  asset=memo-macos-arm64  ;;   # Apple Silicon (M1/M2/M3…)
-  x86_64) asset=memo-macos-x86_64 ;;   # Intel
-  *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+# Pick the binary for your OS and CPU, then drop it on your PATH.
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64)  asset=memo-macos-arm64  ;;   # Apple Silicon (M1/M2/M3…)
+  Darwin-x86_64) asset=memo-macos-x86_64 ;;   # Intel Mac
+  Linux-x86_64)  asset=memo-linux-x86_64 ;;
+  Linux-aarch64) asset=memo-linux-arm64  ;;
+  *) echo "unsupported platform: $(uname -sm)" >&2; exit 1 ;;
 esac
 curl -L "https://github.com/andkirby/memo/releases/latest/download/$asset" \
   -o /usr/local/bin/memo && chmod +x /usr/local/bin/memo
@@ -66,6 +71,11 @@ xattr -cr /usr/local/bin/memo && codesign --force -s - /usr/local/bin/memo
 
 Requires macOS with Xcode command line tools (`footprint` and `lsof` must be available).
 
+On Linux no extra step is needed. Memo reads `/proc` and needs kernel 5.3 or
+later for force-quit (`pidfd_open`); everything else works on older kernels.
+The Linux binaries are built on Ubuntu 24.04 and need glibc 2.39 or later;
+build from source on older distributions.
+
 ## Usage
 
 ```bash
@@ -81,14 +91,14 @@ memo --cli --group project
 # CLI — all processes ungrouped
 memo --ps
 
-# CLI — RSS-only scan with no footprint subprocess
+# CLI — RSS-only scan, no deep (footprint or PSS) read
 memo --cli --quick
 memo --cli --quick --group project --sort name
 
 # Full-scan sort options (also apply to app and project groups)
 memo --cli --sort rss     # by resident memory (RSS SUM for groups)
-memo --cli --sort swap    # by compressed or swapped memory
-memo --cli --sort total   # by footprint (default; `footprint` also works)
+memo --cli --sort swap    # by compressed or swapped memory (Linux: SwapPss)
+memo --cli --sort total   # by footprint, Linux PSS+SWAP (default; `footprint` also works)
 memo --cli --sort name    # alphabetically
 
 # Agent queries — current project, RSS only
@@ -101,8 +111,8 @@ memo --version           # also: memo -v
 ```
 
 `--quick` defaults to RSS descending and also accepts `--sort name`.
-The process table omits the footprint columns. The system memory header
-still reports disk swap. Combine `--cli --quick` with `--ps`
+The process table omits the deep columns. The system memory header
+still reports swap. Combine `--cli --quick` with `--ps`
 for an ungrouped RSS-only list.
 
 See [Agent inspection](docs/agent-inspection.md) for scope rules, JSON fields,
@@ -121,7 +131,7 @@ project processes are matched by their observed working directories.
 | `y` in confirmation | Send SIGKILL to the displayed process |
 | `n` or `Esc` in confirmation | Cancel |
 | `R` | Refresh (full rescan, once the current deep scan has finished) |
-| `T` / `P` / `S` / `N` | Sort by Footprint / RSS / Compressed or swapped / Name |
+| `T` / `P` / `S` / `N` | Sort by total (Footprint / PSS+SWAP) / RSS / swapped / Name |
 | `q` | Quit from the table or close a dialog |
 | `Esc` in details | Close details |
 | Mouse scroll | Navigate |
@@ -129,10 +139,12 @@ project processes are matched by their observed working directories.
 | Double-click | Open detail (sub-process) or expand (group) |
 | Right-click | Toggle expand |
 
-The confirmation shows the process name and PID. macOS verifies the process
+The confirmation shows the process name and PID. The OS verifies the process
 identity as part of sending SIGKILL. The status panel reports stale targets
-and signaling errors. Termination requires the macOS audit-token signal API.
-On older versions without it, Memo reports that termination is unavailable.
+and signaling errors. On macOS, termination requires the audit-token signal
+API. On Linux, Memo opens a pidfd, checks that the PID still has the start
+time it recorded, and signals the pidfd. Without the needed API, Memo
+reports that termination is unavailable.
 
 ## How it works
 
@@ -196,6 +208,32 @@ as a partial process name, which can select unrelated processes. It exits
 successfully when it cannot read some requested PIDs, so Memo compares the
 PIDs in the output with the request.
 
+### Linux
+
+| Data | Source |
+|---|---|
+| **RSS**, cmdline, cwd, exe | `sysinfo` (`/proc/<pid>/…`); threads and kernel threads are left out |
+| **PSS+SWAP** and **SWAPPED** (`SWAP` in the TUI) | `Pss + SwapPss` and `SwapPss` from `/proc/<pid>/smaps_rollup` |
+| **System RAM** | `/proc/meminfo`: used = MemTotal − MemAvailable; Apps (AnonPages), Kernel (SUnreclaim + KernelStack + PageTables), Compressed (Zswap, when reported), Shared (Shmem), Cache (Cached + Buffers + SReclaimable − Shmem) |
+| **Swap** | `/proc/meminfo` SwapTotal − SwapFree |
+
+PSS charges each resident page in equal parts to the processes that map it,
+so per-process values add up. A group row is the sum of its processes, with
+no second read. This is weaker than macOS "shared once": a page the group
+shares with processes outside it still counts only the group's share. A row
+with some unreadable processes shows a `≥` lower bound. Processes owned by
+other users (mostly root daemons) are unreadable without root and show
+`n/a`. PSS includes clean file-backed pages such as shared libraries, which
+Apple's footprint leaves out.
+
+The kernel cuts process names to 15 characters. When the executable or
+`argv[0]` name starts with the cut name, Memo shows the longer one
+(`gnome-system-mo` → `gnome-system-monitor`). App grouping also matches the
+executable name, so Firefox content processes (`Isolated Web Co`, executable
+`firefox-bin`) group as Firefox.
+
+A full Linux scan of about 290 processes takes under a second.
+
 ## Architecture
 
 Agent interface: [current contract](docs/agent-inspection.md) and
@@ -203,17 +241,21 @@ Agent interface: [current contract](docs/agent-inspection.md) and
 
 ```
 src/
-├── main.rs        CLI parsing, TUI event loop, scan orchestration
-├── scanner.rs     ProcessMemory, SystemMemory, vm_stat/sysctl parsing
-├── footprint.rs   macOS footprint wrapper: one call per PID set
-├── deep.rs        Deep measurement states, scheduling, and cell text
-├── group.rs       Process grouping — App or Project mode (marker walkup on cwd)
+├── main.rs        Argument parsing and dispatch
+├── cli/           --cli / --ps: flags and text tables
+├── tui/           Event loop, state, rendering, detail popup, force-quit keys
 ├── inspect.rs     Project-scoped RSS query: scope, aggregation, text/JSON output
-├── app.rs         TUI state: navigation, selection, sort, row mapping
-├── termination.rs macOS process identity capture and signaling
-├── ui.rs          ratatui rendering: header bars, table, detail popup
-└── top.rs         (unused — kept for potential future use)
+├── model/         ProcessMemory, deep states (Memory { total, swapped }), SystemMemory segments
+├── grouping/      App rules, project resolver, sort order
+├── scan/          ScanPipeline: processes alone, then groups; worker pool
+└── platform/      Ports and OS adapters
+    ├── macos/     footprint, vm_stat/sysctl, lsof cwd, audit-token identities
+    └── linux/     smaps_rollup, meminfo, procfs names, pidfd identities
 ```
+
+Core code reaches the OS only through `platform::current()`. See
+[ARCHITECTURE.md](ARCHITECTURE.md) and
+[ADR 0002](docs/adr/0002-platform-ports-and-linux-memory.md).
 
 ### Data model
 
@@ -221,12 +263,12 @@ src/
 struct ProcessMemory {
     pid: i32,
     name: String,
+    exe: String,
     termination_identity: Option<ProcessIdentity>, // recorded for the TUI
     cmdline: String,
-    cwd: String,   // from sysinfo (+ lsof fallback) — used for project grouping
+    cwd: String,   // used for project grouping
     rss: u64,      // from sysinfo — pages in RAM right now
-    deep: ProcessDeep, // Pending | Unavailable | Measured { footprint, compressed_or_swapped }
-    threads: usize,
+    deep: ProcessDeep, // Pending | Unavailable | Measured { total, swapped }
 }
 
 struct AppGroup {
@@ -246,7 +288,9 @@ Two modes, cycled with `Tab` in the TUI or `--group app|project` on the CLI:
   shows the distinct projects under that runtime.
 - **Project mode** (TUI default) — group by project directory, resolved from
 each process's cwd by walking up to the nearest project marker (`.git`,
-`package.json`, `pyproject.toml`, …). All runtimes of one project merge into
+`package.json`, `pyproject.toml`, …). Under `$HOME` the walk stops at home;
+projects elsewhere (`/prj/x`, `/Volumes/dev/x`) resolve too, except under OS
+system paths (`/usr`, `/proc`, `/System`, …). All runtimes of one project merge into
 one row; a bridge column shows the runtime breakdown (`node:15 bun:3`).
 Processes with no project (Slack, Chrome, OS daemons) fall back to app-name
 grouping.
@@ -285,12 +329,12 @@ with other processes.
 
 ## Known limitations
 
-- **macOS only** — no Linux/Windows support, and not planned. Depends on `footprint`, `vm_stat`, `sysctl`, and `lsof`.
-- **Build targets: `aarch64-apple-darwin` (Apple Silicon) and `x86_64-apple-darwin` (Intel).** No universal binary — grab the slice matching your CPU.
+- **macOS and Linux only** — no Windows or BSD support. macOS depends on `footprint`, `vm_stat`, `sysctl`, and `lsof`; Linux on `/proc`.
+- **Build targets: `aarch64-apple-darwin` (Apple Silicon), `x86_64-apple-darwin` (Intel), and Linux x86_64 and arm64.** No universal binary — grab the one matching your OS and CPU.
 - **Tested on macOS Sonoma (14) only.** Expected to run on macOS 11 Big Sur and later (the arm64 slice requires Apple Silicon, i.e. 11+ anyway). The Intel slice is **cross-compiled in CI and not run-tested on Intel hardware** — it should work, but treat it as best-effort.
 - **Intel is end-of-life.** macOS 26 Tahoe (Sept 2025) is the last release supporting Intel Macs; its successor (Golden Gate, fall 2026) is Apple-Silicon-only. The `memo-macos-x86_64` build targets that shrinking tail.
 - **Compressed memory gap** — Activity Monitor shows more compressed memory than our `vm_stat` reading. This is because AM uses private `host_statistics64()` API.
-- **Unreadable processes** — without root, `footprint` cannot read some processes (mostly root daemons). They show `n/a`, and groups whose call cannot read them show a `≥` lower bound. Every observed process stays in its row and in its group's call, including processes with no RSS reading, so `--ps` lists them as `0B` RSS and `n/a`. `--quick` still lists only processes with RSS.
+- **Unreadable processes** — without root, `footprint` (or, on Linux, `smaps_rollup`) cannot read some processes (mostly root daemons). They show `n/a`, and groups whose call cannot read them show a `≥` lower bound. Every observed process stays in its row and in its group's call, including processes with no RSS reading, so `--ps` lists them as `0B` RSS and `n/a`. `--quick` still lists only processes with RSS.
 - **Scan time** — group calls on large multi-process apps take seconds each (about 12 s for 60 Opera processes on a 10-core Mac).
 - **Point in time** — each `footprint` call is a separate sample. Values in different rows, and a group and its process rows, come from slightly different moments.
 
