@@ -303,15 +303,29 @@ fn grouped_scan_adds_member_pss_and_lists_no_threads() {
     let dir = env::temp_dir().join(format!("memo-deep-{id}"));
     std::fs::create_dir(&dir).unwrap();
     let exe = dir.join(&name);
-    let sleep = ["/usr/bin/sleep", "/bin/sleep"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .expect("sleep binary");
-    std::fs::copy(sleep, &exe).unwrap();
+    // Renamed shells blocked on a builtin `read`. A renamed coreutils `sleep`
+    // will not do: multi-call builds (uutils on Ubuntu 26.04) dispatch on
+    // argv[0] and exit at once under another name, leaving zombies.
+    std::fs::copy("/bin/sh", &exe).unwrap();
     let mut children: Vec<_> = (0..2)
-        .map(|_| Command::new(&exe).arg("60").spawn().expect("spawn fixture"))
+        .map(|_| {
+            Command::new(&exe)
+                .args(["-c", "read line"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .expect("spawn fixture")
+        })
         .collect();
-    std::thread::sleep(Duration::from_millis(200));
+    // Wait until both execs are visible under the fixture name.
+    for child in &children {
+        let comm = format!("/proc/{}/comm", child.id());
+        for _ in 0..200 {
+            if std::fs::read_to_string(&comm).is_ok_and(|c| c.trim_end() == name) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     let owned: Vec<String> = children.iter().map(|c| c.id().to_string()).collect();
 
     let run = |args: &[&str]| {
