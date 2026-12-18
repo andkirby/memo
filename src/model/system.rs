@@ -31,6 +31,10 @@ pub struct Segment {
 pub struct SystemMemory {
     pub total: u64,
     pub used: u64,
+    /// Bytes the TUI's Mem percentage and its warning colors reflect. macOS
+    /// counts every segment, cache included; Linux uses `used`, so
+    /// reclaimable cache does not read as pressure.
+    pub gauge: u64,
     /// "Disk swap" on macOS, "Swap" on Linux.
     pub swap_label: &'static str,
     pub swap_total: u64,

@@ -59,9 +59,11 @@ pub fn parse_meminfo(text: &str) -> SystemMemory {
     segments.push(segment("Cache", cache, SegmentRole::Cache));
 
     let swap_total = get("SwapTotal");
+    let used = total.saturating_sub(available);
     SystemMemory {
         total,
-        used: total.saturating_sub(available),
+        used,
+        gauge: used,
         swap_label: "Swap",
         swap_total,
         swap_used: swap_total.saturating_sub(get("SwapFree")),
@@ -99,6 +101,7 @@ HugePages_Total:       0
         );
         assert_eq!(m.total, 32_000_000 * KIB);
         assert_eq!(m.used, 24_000_000 * KIB);
+        assert_eq!(m.gauge, m.used, "cache is not pressure");
         assert_eq!(m.swap_label, "Swap");
         assert_eq!(m.swap_total, 16_000_000 * KIB);
         assert_eq!(m.swap_used, 5_000_000 * KIB);

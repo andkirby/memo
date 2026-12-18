@@ -36,6 +36,8 @@ fn get_system_memory() -> SystemMemory {
     SystemMemory {
         total,
         used,
+        // The TUI percentage has always added all four segments.
+        gauge: app_memory + wired + compressed + cache,
         swap_label: "Disk swap",
         swap_total: swap.total,
         swap_used: swap.used,

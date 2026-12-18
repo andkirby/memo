@@ -79,10 +79,12 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
             .iter()
             .map(|s| (s.bytes as f64 / total, segment_color(s.role)))
             .collect();
-        let used_pct: f64 = segments.iter().map(|(pct, _)| pct).sum();
+        let segments_pct: f64 = segments.iter().map(|(pct, _)| pct).sum();
+        // The label and its colors follow the platform's gauge value.
+        let used_pct = mem.gauge as f64 / total;
 
         // Build segmented bar with unicode block characters
-        let filled: usize = (used_pct * bar_width as f64).round() as usize;
+        let filled: usize = (segments_pct * bar_width as f64).round() as usize;
         let empty = bar_width.saturating_sub(filled);
 
         let mut bar_spans: Vec<Span> = Vec::new();
@@ -1201,5 +1203,58 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    // ─── System overview ────────────────────────────────────────────
+
+    fn overview_text(gauge: u64) -> String {
+        use crate::model::{Segment, SystemMemory};
+        let gib = 1024 * 1024 * 1024;
+        let segment = |label, bytes, role| Segment { label, bytes, role };
+        let mut app = App::new();
+        // 10 GiB total; segments add to 9 GiB (6 of them cache), used is 3.
+        app.system_memory = Some(SystemMemory {
+            total: 10 * gib,
+            used: 3 * gib,
+            gauge,
+            swap_label: "Swap",
+            swap_total: 0,
+            swap_used: 0,
+            segments: vec![
+                segment("Apps", 3 * gib, SegmentRole::Apps),
+                segment("Cache", 6 * gib, SegmentRole::Cache),
+            ],
+        });
+        let mut terminal = Terminal::new(TestBackend::new(120, 6)).unwrap();
+        terminal
+            .draw(|f| render_overview(f, &mut app, f.area()))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn mem_percentage_follows_the_platform_gauge_and_the_bar_keeps_segments() {
+        let gib = 1024 * 1024 * 1024;
+        // macOS style: the gauge is every segment, cache included.
+        let all = overview_text(9 * gib);
+        assert!(all.contains("Mem 90.0%"), "{all}");
+        // Linux style: the gauge is `used`; cache is not pressure.
+        let used = overview_text(3 * gib);
+        assert!(used.contains("Mem 30.0%"), "{used}");
+        for text in [&all, &used] {
+            assert!(text.contains("3.0G / 10.0G"), "{text}");
+            assert!(text.contains("Apps 3.0G") && text.contains("Cache 6.0G"));
+            // Both bars draw the same 90% of segments.
+            let bar = text.lines().nth(1).unwrap();
+            assert_eq!(bar.matches('▄').count(), 106, "{bar}");
+        }
     }
 }

@@ -51,6 +51,7 @@ fn macos_system(swap_used: u64) -> SystemMemory {
     SystemMemory {
         total: 1024 * MIB,
         used: 600 * MIB,
+        gauge: 3 * MIB,
         swap_label: "Disk swap",
         swap_total: 1024 * MIB,
         swap_used,
