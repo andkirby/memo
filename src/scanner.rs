@@ -14,8 +14,8 @@ pub struct ProcessMemory {
     pub name: String,
     pub termination_identity: Option<ProcessIdentity>, // recorded for TUI termination
     pub cmdline: String,
-    pub cwd: String,    // from sysinfo (+ lsof fallback) — used for project grouping
-    pub rss: u64,       // resident memory from sysinfo
+    pub cwd: String, // from sysinfo (+ lsof fallback) — used for project grouping
+    pub rss: u64,    // resident memory from sysinfo
     pub deep: ProcessDeep, // footprint of this PID alone
     pub threads: usize,
 }
@@ -83,10 +83,17 @@ pub fn parse_size(size_str: &str) -> u64 {
 
 pub fn bulk_cwd_map() -> HashMap<i32, String> {
     let mut map = HashMap::new();
-    let Ok(o) = Command::new("lsof").arg("-d").arg("cwd").arg("-Fn").output() else {
+    let Ok(o) = Command::new("lsof")
+        .arg("-d")
+        .arg("cwd")
+        .arg("-Fn")
+        .output()
+    else {
         return map;
     };
-    if !o.status.success() { return map; }
+    if !o.status.success() {
+        return map;
+    }
 
     let text = String::from_utf8_lossy(&o.stdout);
     let mut cur_pid: Option<i32> = None;
@@ -115,20 +122,24 @@ pub struct SystemMemory {
     pub free_bytes: u64,
     pub swap_total: u64,
     pub swap_used: u64,
-    pub compressed: u64,   // Pages occupied by compressor × page_size (physical)
+    pub compressed: u64, // Pages occupied by compressor × page_size (physical)
     pub wired: u64,
     pub app_memory: u64,
-    pub cache: u64,        // File-backed pages (≈ Activity Monitor "Cached Files")
+    pub cache: u64, // File-backed pages (≈ Activity Monitor "Cached Files")
 }
 
 impl SystemMemory {
     pub fn used_pct(&self) -> f64 {
-        if self.total_bytes == 0 { return 0.0; }
+        if self.total_bytes == 0 {
+            return 0.0;
+        }
         (self.used_bytes as f64 / self.total_bytes as f64) * 100.0
     }
 
     pub fn swap_pct(&self) -> f64 {
-        if self.swap_total == 0 { return 0.0; }
+        if self.swap_total == 0 {
+            return 0.0;
+        }
         (self.swap_used as f64 / self.swap_total as f64) * 100.0
     }
 }
@@ -148,7 +159,10 @@ pub fn get_system_memory() -> SystemMemory {
 
     let app_memory = active.saturating_add(speculative).saturating_sub(purgeable);
     let cache = vm_stats.file_backed_count as u64 * page_size;
-    let used = total.saturating_sub(free).saturating_sub(cache).saturating_sub(purgeable);
+    let used = total
+        .saturating_sub(free)
+        .saturating_sub(cache)
+        .saturating_sub(purgeable);
 
     SystemMemory {
         total_bytes: total,
@@ -164,7 +178,10 @@ pub fn get_system_memory() -> SystemMemory {
 }
 
 fn get_page_size() -> u64 {
-    Command::new("sysctl").arg("-n").arg("hw.pagesize").output()
+    Command::new("sysctl")
+        .arg("-n")
+        .arg("hw.pagesize")
+        .output()
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
@@ -172,7 +189,10 @@ fn get_page_size() -> u64 {
 }
 
 fn get_total_ram() -> u64 {
-    Command::new("sysctl").arg("-n").arg("hw.memsize").output()
+    Command::new("sysctl")
+        .arg("-n")
+        .arg("hw.memsize")
+        .output()
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
@@ -191,13 +211,21 @@ struct VmStats {
 
 fn get_vm_stats() -> VmStats {
     let mut stats = VmStats {
-        free_count: 0, active_count: 0, wire_count: 0,
-        compressor_page_count: 0, purgeable_count: 0,
-        speculative_count: 0, file_backed_count: 0,
+        free_count: 0,
+        active_count: 0,
+        wire_count: 0,
+        compressor_page_count: 0,
+        purgeable_count: 0,
+        speculative_count: 0,
+        file_backed_count: 0,
     };
 
-    let Ok(o) = Command::new("vm_stat").output() else { return stats };
-    if !o.status.success() { return stats; }
+    let Ok(o) = Command::new("vm_stat").output() else {
+        return stats;
+    };
+    if !o.status.success() {
+        return stats;
+    }
 
     let text = String::from_utf8_lossy(&o.stdout);
     for line in text.lines() {
@@ -206,7 +234,11 @@ fn get_vm_stats() -> VmStats {
         parse_vm_stat(line, "Pages active:", &mut stats.active_count);
         parse_vm_stat(line, "Pages wired down:", &mut stats.wire_count);
         parse_vm_stat(line, "Pages speculative:", &mut stats.speculative_count);
-        parse_vm_stat(line, "Pages occupied by compressor:", &mut stats.compressor_page_count);
+        parse_vm_stat(
+            line,
+            "Pages occupied by compressor:",
+            &mut stats.compressor_page_count,
+        );
         parse_vm_stat(line, "Pages purgeable:", &mut stats.purgeable_count);
         parse_vm_stat(line, "File-backed pages:", &mut stats.file_backed_count);
     }
@@ -215,15 +247,21 @@ fn get_vm_stats() -> VmStats {
 
 fn parse_vm_stat(line: &str, prefix: &str, out: &mut u64) {
     if line.starts_with(prefix) {
-        let num_part = line.trim_start_matches(prefix)
-            .trim().trim_end_matches('.').replace(",", "");
+        let num_part = line
+            .trim_start_matches(prefix)
+            .trim()
+            .trim_end_matches('.')
+            .replace(",", "");
         if let Ok(val) = num_part.parse::<u64>() {
             *out = val;
         }
     }
 }
 
-struct SwapInfo { total: u64, used: u64 }
+struct SwapInfo {
+    total: u64,
+    used: u64,
+}
 
 fn get_swap_usage() -> SwapInfo {
     let Ok(o) = Command::new("sysctl").arg("vm.swapusage").output() else {
@@ -237,7 +275,9 @@ fn get_swap_usage() -> SwapInfo {
 }
 
 fn extract_swap_field(text: &str, prefix: &str) -> u64 {
-    let Some(idx) = text.find(prefix) else { return 0 };
+    let Some(idx) = text.find(prefix) else {
+        return 0;
+    };
     let rest = &text[idx + prefix.len()..];
     let val = rest.split_whitespace().next().unwrap_or("0");
     parse_size(val)

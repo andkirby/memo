@@ -7,7 +7,10 @@
 
 use crate::footprint::{Memory, SetMeasurement};
 use crate::scanner::format_size;
-use std::sync::{atomic::{AtomicUsize, Ordering}, mpsc};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+};
 use std::thread;
 
 /// Deep measurement of one process, taken alone.
@@ -42,7 +45,11 @@ pub enum GroupDeep {
     Measured(Memory),
     /// Only `measured` of `members` processes were readable. The value is the
     /// footprint of that subset: a lower bound for the whole group.
-    Partial { memory: Memory, measured: usize, members: usize },
+    Partial {
+        memory: Memory,
+        measured: usize,
+        members: usize,
+    },
 }
 
 impl GroupDeep {
@@ -64,7 +71,10 @@ impl GroupDeep {
 
 /// Which deep value a cell shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Metric { Footprint, CompressedOrSwapped }
+pub enum Metric {
+    Footprint,
+    CompressedOrSwapped,
+}
 
 impl Metric {
     pub fn of(self, m: Memory) -> u64 {
@@ -121,7 +131,12 @@ pub fn measure_processes(
     measure: &Measurer<'_>,
     mut on_result: impl FnMut(i32, ProcessDeep),
 ) {
-    run_pool(pids, jobs, |&pid| measure_process(pid, measure), |&pid, deep| on_result(pid, deep));
+    run_pool(
+        pids,
+        jobs,
+        |&pid| measure_process(pid, measure),
+        |&pid, deep| on_result(pid, deep),
+    );
 }
 
 fn measure_process(pid: i32, measure: &Measurer<'_>) -> ProcessDeep {
@@ -138,7 +153,12 @@ pub fn measure_groups(
     measure: &Measurer<'_>,
     mut on_result: impl FnMut(&GroupKey, GroupDeep),
 ) {
-    run_pool(groups, jobs, |key| measure_group(key, measure), |key, deep| on_result(key, deep));
+    run_pool(
+        groups,
+        jobs,
+        |key| measure_group(key, measure),
+        |key, deep| on_result(key, deep),
+    );
 }
 
 /// One call over every member, including members that could not be read
@@ -150,12 +170,22 @@ pub fn measure_group(members: &[i32], measure: &Measurer<'_>) -> GroupDeep {
     if members.is_empty() {
         return GroupDeep::Unavailable;
     }
-    let Ok(set) = measure(&members) else { return GroupDeep::Unavailable };
-    let measured = set.pids.iter().filter(|pid| members.binary_search(pid).is_ok()).count();
+    let Ok(set) = measure(&members) else {
+        return GroupDeep::Unavailable;
+    };
+    let measured = set
+        .pids
+        .iter()
+        .filter(|pid| members.binary_search(pid).is_ok())
+        .count();
     match measured {
         0 => GroupDeep::Unavailable,
         n if n == members.len() => GroupDeep::Measured(set.memory),
-        n => GroupDeep::Partial { memory: set.memory, measured: n, members: members.len() },
+        n => GroupDeep::Partial {
+            memory: set.memory,
+            measured: n,
+            members: members.len(),
+        },
     }
 }
 
@@ -201,31 +231,49 @@ mod tests {
     const MIB: u64 = 1024 * 1024;
 
     fn mem(footprint: u64, compressed_or_swapped: u64) -> Memory {
-        Memory { footprint, compressed_or_swapped }
+        Memory {
+            footprint,
+            compressed_or_swapped,
+        }
     }
 
     /// Fake `footprint`: each PID owns 10 MiB privately (4 MiB compressed);
     /// PIDs 1 and 2 also share one 32 MiB region (20 MiB compressed).
     /// PID 9 is unreadable. PID 7 fails alone but is readable in a larger
     /// set (a transient failure). Records every requested set.
-    struct Fake { calls: Mutex<Vec<Vec<i32>>> }
+    struct Fake {
+        calls: Mutex<Vec<Vec<i32>>>,
+    }
 
     impl Fake {
-        fn new() -> Self { Self { calls: Mutex::new(Vec::new()) } }
+        fn new() -> Self {
+            Self {
+                calls: Mutex::new(Vec::new()),
+            }
+        }
 
         fn measure(&self, pids: &[i32]) -> anyhow::Result<SetMeasurement> {
             self.calls.lock().unwrap().push(pids.to_vec());
-            let readable: Vec<i32> = pids.iter().copied()
-                .filter(|p| *p != 9 && !(*p == 7 && pids.len() == 1)).collect();
+            let readable: Vec<i32> = pids
+                .iter()
+                .copied()
+                .filter(|p| *p != 9 && !(*p == 7 && pids.len() == 1))
+                .collect();
             if readable.is_empty() {
                 anyhow::bail!("exit 66");
             }
-            let mut m = mem(10 * MIB * readable.len() as u64, 4 * MIB * readable.len() as u64);
+            let mut m = mem(
+                10 * MIB * readable.len() as u64,
+                4 * MIB * readable.len() as u64,
+            );
             if readable.contains(&1) || readable.contains(&2) {
                 m.footprint += 32 * MIB;
                 m.compressed_or_swapped += 20 * MIB;
             }
-            Ok(SetMeasurement { pids: group_key(readable), memory: m })
+            Ok(SetMeasurement {
+                pids: group_key(readable),
+                memory: m,
+            })
         }
 
         fn group(&self, members: &[i32]) -> GroupDeep {
@@ -239,7 +287,9 @@ mod tests {
 
     fn standalone(fake: &Fake, pids: &[i32]) -> HashMap<i32, ProcessDeep> {
         let mut out = HashMap::new();
-        measure_processes(pids, 3, &|p| fake.measure(p), |pid, d| { out.insert(pid, d); });
+        measure_processes(pids, 3, &|p| fake.measure(p), |pid, d| {
+            out.insert(pid, d);
+        });
         out
     }
 
@@ -253,7 +303,10 @@ mod tests {
         assert_eq!(alone[&3], ProcessDeep::Measured(mem(10 * MIB, 4 * MIB)));
 
         // 10 + 10 private + 32 shared once, not 42 + 42.
-        assert_eq!(fake.group(&[2, 1]), GroupDeep::Measured(mem(52 * MIB, 28 * MIB)));
+        assert_eq!(
+            fake.group(&[2, 1]),
+            GroupDeep::Measured(mem(52 * MIB, 28 * MIB))
+        );
         assert_eq!(fake.last_call(), vec![1, 2], "one call, exact members");
     }
 
@@ -263,9 +316,17 @@ mod tests {
         standalone(&fake, &[1, 2, 3, 4, 5]);
         assert_eq!(fake.group(&[1, 2]), fake.group(&[2, 1, 2]));
         let calls = fake.calls.lock().unwrap();
-        assert!(calls.iter().filter(|c| c.len() > 1).all(|c| c == &vec![1, 2]),
-            "group calls contain only the group: {calls:?}");
-        assert!(calls.iter().filter(|c| c.len() == 1).count() == 5, "one call per process");
+        assert!(
+            calls
+                .iter()
+                .filter(|c| c.len() > 1)
+                .all(|c| c == &vec![1, 2]),
+            "group calls contain only the group: {calls:?}"
+        );
+        assert!(
+            calls.iter().filter(|c| c.len() == 1).count() == 5,
+            "one call per process"
+        );
     }
 
     #[test]
@@ -276,15 +337,36 @@ mod tests {
         assert_eq!(alone[&9], ProcessDeep::Unavailable);
 
         // Unavailable alone, read in the group call: the row is complete.
-        assert_eq!(fake.group(&[3, 7]), GroupDeep::Measured(mem(20 * MIB, 8 * MIB)));
+        assert_eq!(
+            fake.group(&[3, 7]),
+            GroupDeep::Measured(mem(20 * MIB, 8 * MIB))
+        );
         assert_eq!(fake.last_call(), vec![3, 7]);
 
         // A member missing from the group output makes a lower bound.
         let partial = fake.group(&[1, 2, 9]);
-        assert_eq!(fake.last_call(), vec![1, 2, 9], "unreadable members are still requested");
-        assert_eq!(partial, GroupDeep::Partial { memory: mem(52 * MIB, 28 * MIB), measured: 2, members: 3 });
+        assert_eq!(
+            fake.last_call(),
+            vec![1, 2, 9],
+            "unreadable members are still requested"
+        );
+        assert_eq!(
+            partial,
+            GroupDeep::Partial {
+                memory: mem(52 * MIB, 28 * MIB),
+                measured: 2,
+                members: 3
+            }
+        );
         assert_eq!(group_cell(partial, Metric::Footprint), "≥52.0M");
-        assert_eq!(fake.group(&[3, 9]), GroupDeep::Partial { memory: mem(10 * MIB, 4 * MIB), measured: 1, members: 2 });
+        assert_eq!(
+            fake.group(&[3, 9]),
+            GroupDeep::Partial {
+                memory: mem(10 * MIB, 4 * MIB),
+                measured: 1,
+                members: 2
+            }
+        );
 
         // Nothing readable: footprint exits 66.
         let none = fake.group(&[9]);
@@ -296,9 +378,26 @@ mod tests {
     #[test]
     fn coverage_comes_from_the_group_output_not_earlier_calls() {
         // A process can exit between its own call and the group call.
-        let deep = measure_group(&[1, 2], &|_| Ok(SetMeasurement { pids: vec![1], memory: mem(5, 1) }));
-        assert_eq!(deep, GroupDeep::Partial { memory: mem(5, 1), measured: 1, members: 2 });
-        let empty = measure_group(&[1, 2], &|_| Ok(SetMeasurement { pids: vec![], memory: mem(0, 0) }));
+        let deep = measure_group(&[1, 2], &|_| {
+            Ok(SetMeasurement {
+                pids: vec![1],
+                memory: mem(5, 1),
+            })
+        });
+        assert_eq!(
+            deep,
+            GroupDeep::Partial {
+                memory: mem(5, 1),
+                measured: 1,
+                members: 2
+            }
+        );
+        let empty = measure_group(&[1, 2], &|_| {
+            Ok(SetMeasurement {
+                pids: vec![],
+                memory: mem(0, 0),
+            })
+        });
         assert_eq!(empty, GroupDeep::Unavailable);
         let failed = measure_group(&[1, 2], &|_| anyhow::bail!("footprint failed"));
         assert_eq!(failed, GroupDeep::Unavailable);
@@ -306,7 +405,12 @@ mod tests {
 
     #[test]
     fn real_zero_is_a_measurement() {
-        let deep = measure_group(&[4, 5], &|pids| Ok(SetMeasurement { pids: pids.to_vec(), memory: mem(0, 0) }));
+        let deep = measure_group(&[4, 5], &|pids| {
+            Ok(SetMeasurement {
+                pids: pids.to_vec(),
+                memory: mem(0, 0),
+            })
+        });
         assert_eq!(deep, GroupDeep::Measured(mem(0, 0)));
         assert_eq!(group_cell(deep, Metric::CompressedOrSwapped), "0B");
     }

@@ -1,11 +1,11 @@
 use crate::deep::{GroupDeep, GroupKey, ProcessDeep};
 use crate::group::{AppGroup, GroupMode};
 use crate::scanner::{ProcessMemory, SystemMemory};
-use std::collections::HashMap;
 use crate::termination::ProcessIdentity;
 use ratatui::layout::Rect;
 use ratatui::widgets::TableState;
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,11 @@ pub struct RowMap {
     pub entries: Vec<(String, Option<i32>)>,
 }
 
-impl RowMap { pub fn new() -> Self { Self::default() } }
+impl RowMap {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
 
 // ─── Sort ───────────────────────────────────────────────────────────────────
 
@@ -43,7 +47,12 @@ impl RowMap { pub fn new() -> Self { Self::default() } }
 /// (pending or unavailable) come last in either direction. Partial groups
 /// sort by their lower bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SortColumn { Name, Physical, CompressedOrSwapped, Footprint }
+pub enum SortColumn {
+    Name,
+    Physical,
+    CompressedOrSwapped,
+    Footprint,
+}
 
 fn directed(order: Ordering, descending: bool) -> Ordering {
     if descending { order.reverse() } else { order }
@@ -63,7 +72,11 @@ impl SortColumn {
         match self {
             Self::Name => directed(a.name.cmp(&b.name), descending),
             Self::Physical => directed(a.total_rss.cmp(&b.total_rss), descending),
-            Self::CompressedOrSwapped => known_first(a.compressed_or_swapped(), b.compressed_or_swapped(), descending),
+            Self::CompressedOrSwapped => known_first(
+                a.compressed_or_swapped(),
+                b.compressed_or_swapped(),
+                descending,
+            ),
             Self::Footprint => known_first(a.footprint(), b.footprint(), descending),
         }
         // Equal or missing values (e.g. before the deep scan ends) keep RSS order.
@@ -71,11 +84,20 @@ impl SortColumn {
         .then_with(|| a.name.cmp(&b.name))
     }
 
-    pub fn compare_processes(self, a: &ProcessMemory, b: &ProcessMemory, descending: bool) -> Ordering {
+    pub fn compare_processes(
+        self,
+        a: &ProcessMemory,
+        b: &ProcessMemory,
+        descending: bool,
+    ) -> Ordering {
         match self {
             Self::Name => directed(a.name.cmp(&b.name), descending),
             Self::Physical => directed(a.rss.cmp(&b.rss), descending),
-            Self::CompressedOrSwapped => known_first(a.compressed_or_swapped(), b.compressed_or_swapped(), descending),
+            Self::CompressedOrSwapped => known_first(
+                a.compressed_or_swapped(),
+                b.compressed_or_swapped(),
+                descending,
+            ),
             Self::Footprint => known_first(a.footprint(), b.footprint(), descending),
         }
         .then_with(|| b.rss.cmp(&a.rss))
@@ -148,7 +170,7 @@ pub struct App {
     pub termination_status: Option<String>,
     pub detail_view_open: bool,
     pub current_detail: Option<ProcessDetail>,
-    pub popup_area: Option<Rect>,   // Some while the detail popup is on screen
+    pub popup_area: Option<Rect>, // Some while the detail popup is on screen
     pub spinner_idx: usize,
     /// Sum of RSS over all processes; shared pages count once per process.
     pub total_phys: u64,
@@ -162,7 +184,10 @@ pub struct DeepProgress {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeepPhase { Processes, Groups }
+pub enum DeepPhase {
+    Processes,
+    Groups,
+}
 
 impl App {
     pub fn new() -> Self {
@@ -197,15 +222,21 @@ impl App {
         }
     }
 
-    pub fn quit(&mut self) { self.should_quit = true; }
+    pub fn quit(&mut self) {
+        self.should_quit = true;
+    }
 
-    pub fn on_tick(&mut self) { self.spinner_idx = self.spinner_idx.wrapping_add(1); }
+    pub fn on_tick(&mut self) {
+        self.spinner_idx = self.spinner_idx.wrapping_add(1);
+    }
 
     // ─── Navigation ─────────────────────────────────────────────────────
 
     pub fn next_group(&mut self) {
         let len = self.row_map.entries.len();
-        if len == 0 { return; }
+        if len == 0 {
+            return;
+        }
         let i = match self.group_state.selected() {
             Some(i) => (i + 1) % len,
             None => 0,
@@ -216,9 +247,17 @@ impl App {
 
     pub fn prev_group(&mut self) {
         let len = self.row_map.entries.len();
-        if len == 0 { return; }
+        if len == 0 {
+            return;
+        }
         let i = match self.group_state.selected() {
-            Some(i) => if i == 0 { len - 1 } else { i - 1 },
+            Some(i) => {
+                if i == 0 {
+                    len - 1
+                } else {
+                    i - 1
+                }
+            }
             None => 0,
         };
         self.group_state.select(Some(i));
@@ -232,12 +271,15 @@ impl App {
                 Some(pid) => {
                     if self.expanded_group.as_deref() != Some(name.as_str())
                         && let Some(gi) = self.groups.iter().position(|g| g.name == name)
-                        && let Some(pi) = self.groups[gi].processes.iter().position(|p| p.pid == pid)
+                        && let Some(pi) =
+                            self.groups[gi].processes.iter().position(|p| p.pid == pid)
                     {
                         self.proc_state.select(Some(pi));
                     }
                 }
-                None => { self.proc_state.select(None); }
+                None => {
+                    self.proc_state.select(None);
+                }
             }
         }
     }
@@ -313,14 +355,14 @@ impl App {
 
     // ─── Data updates ──────────────────────────────────────────────────
 
-/// Children share the parent view's active sort key; equal keys tie-break by
-/// ascending pid so ordering is deterministic across refreshes.
-fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
-    procs.sort_by(|a, b| {
-        col.compare_processes(a, b, desc)
-            .then_with(|| a.pid.cmp(&b.pid))
-    });
-}
+    /// Children share the parent view's active sort key; equal keys tie-break by
+    /// ascending pid so ordering is deterministic across refreshes.
+    fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
+        procs.sort_by(|a, b| {
+            col.compare_processes(a, b, desc)
+                .then_with(|| a.pid.cmp(&b.pid))
+        });
+    }
 
     pub fn set_system_memory(&mut self, mem: SystemMemory) {
         self.system_memory = Some(mem);
@@ -400,9 +442,16 @@ fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
 
     /// Processes with a footprint value, and processes footprint could not read.
     pub fn deep_coverage(&self) -> (usize, usize) {
-        let measured = self.all_processes.iter().filter(|p| p.deep.memory().is_some()).count();
-        let unavailable = self.all_processes.iter()
-            .filter(|p| p.deep == ProcessDeep::Unavailable).count();
+        let measured = self
+            .all_processes
+            .iter()
+            .filter(|p| p.deep.memory().is_some())
+            .count();
+        let unavailable = self
+            .all_processes
+            .iter()
+            .filter(|p| p.deep == ProcessDeep::Unavailable)
+            .count();
         (measured, unavailable)
     }
 
@@ -461,10 +510,7 @@ fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
         self.termination_status = Some("Termination canceled.".into());
     }
 
-    pub fn confirm_termination(
-        &mut self,
-        send: impl FnOnce(ProcessIdentity) -> io::Result<()>,
-    ) {
+    pub fn confirm_termination(&mut self, send: impl FnOnce(ProcessIdentity) -> io::Result<()>) {
         let Some(target) = self.pending_termination.take() else {
             return;
         };
@@ -480,12 +526,16 @@ fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
 
     pub fn click_table(&mut self, row: u16, _col: u16) {
         let header_offset = self.table_area.y + 3;
-        if row < header_offset { return; }
+        if row < header_offset {
+            return;
+        }
         // The table can be scrolled: a screen row shows item `offset + k`, not
         // item `k`. Screen row 0 under the header is item `offset`.
         let screen_idx = (row - header_offset) as usize;
         let visual_idx = screen_idx + self.group_state.offset();
-        if visual_idx >= self.row_map.entries.len() { return; }
+        if visual_idx >= self.row_map.entries.len() {
+            return;
+        }
         self.group_state.select(Some(visual_idx));
         self.sync_from_visual(visual_idx);
     }
@@ -515,14 +565,12 @@ fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
         // stored click from a different layout is stale: the same screen
         // position now shows a different row, and it must not read as double.
         let rows = self.row_map.entries.len();
-        let is_double = self
-            .last_click
-            .is_some_and(|(r, c, t, rows_at_click)| {
-                r == row
-                    && c == col
-                    && rows_at_click == rows
-                    && now.duration_since(t) < Duration::from_millis(DOUBLE_CLICK_MS)
-            });
+        let is_double = self.last_click.is_some_and(|(r, c, t, rows_at_click)| {
+            r == row
+                && c == col
+                && rows_at_click == rows
+                && now.duration_since(t) < Duration::from_millis(DOUBLE_CLICK_MS)
+        });
 
         let action = if is_double {
             match self.selected_process() {
@@ -542,7 +590,11 @@ fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
     }
 
     pub fn scroll_table(&mut self, up: bool) {
-        if up { self.prev_group(); } else { self.next_group(); }
+        if up {
+            self.prev_group();
+        } else {
+            self.next_group();
+        }
     }
 
     // ─── Paging ─────────────────────────────────────────────────────────
@@ -555,15 +607,23 @@ fn sort_children(procs: &mut [ProcessMemory], col: &SortColumn, desc: bool) {
 
     pub fn page_up(&mut self) {
         let len = self.row_map.entries.len();
-        if len == 0 { return; }
-        let i = self.group_state.selected().unwrap_or(0).saturating_sub(self.page_size());
+        if len == 0 {
+            return;
+        }
+        let i = self
+            .group_state
+            .selected()
+            .unwrap_or(0)
+            .saturating_sub(self.page_size());
         self.group_state.select(Some(i));
         self.sync_from_visual(i);
     }
 
     pub fn page_down(&mut self) {
         let len = self.row_map.entries.len();
-        if len == 0 { return; }
+        if len == 0 {
+            return;
+        }
         let i = (self.group_state.selected().unwrap_or(0) + self.page_size()).min(len - 1);
         self.group_state.select(Some(i));
         self.sync_from_visual(i);
@@ -586,14 +646,20 @@ mod tests {
     fn popup_click_outside_dismisses() {
         let mut app = app_with_popup();
         app.dismiss_popup_if_outside(0, 0); // top-left of screen — outside
-        assert!(!app.detail_view_open, "outside click should close the popup");
+        assert!(
+            !app.detail_view_open,
+            "outside click should close the popup"
+        );
     }
 
     #[test]
     fn popup_click_inside_keeps_open() {
         let mut app = app_with_popup();
         app.dismiss_popup_if_outside(9, 9); // centre — inside
-        assert!(app.detail_view_open, "inside click should keep the popup open");
+        assert!(
+            app.detail_view_open,
+            "inside click should keep the popup open"
+        );
     }
 
     #[test]
@@ -631,7 +697,7 @@ mod tests {
         let mut procs = vec![
             pm(1, "node", 100, 100),
             pm(3, "node", 50, 250),
-            pm(2, "node", 50, 250),  // footprint tie — pid tie-break
+            pm(2, "node", 50, 250), // footprint tie — pid tie-break
         ];
         App::sort_children(&mut procs, &SortColumn::Footprint, true);
         assert_eq!([procs[0].pid, procs[1].pid, procs[2].pid], [2, 3, 1]);
@@ -652,7 +718,11 @@ mod tests {
                 App::sort_children(&mut procs, &col, desc);
                 let pids: Vec<_> = procs.iter().map(|p| p.pid).collect();
                 let measured = if desc { [1, 2] } else { [2, 1] };
-                assert_eq!(pids[..2], measured, "{col:?} desc={desc}: a real zero is a value");
+                assert_eq!(
+                    pids[..2],
+                    measured,
+                    "{col:?} desc={desc}: a real zero is a value"
+                );
                 assert_eq!(pids[2..], [4, 5], "{col:?} desc={desc}");
             }
         }
@@ -666,14 +736,30 @@ mod tests {
         let scan = app.start_scan();
         let mut a = ProcessMemory::new(1, "Opera".into(), 100);
         a.deep = ProcessDeep::Pending;
-        app.set_processes(vec![a, ProcessMemory::new(2, "Opera Helper".into(), 100),
-            ProcessMemory::new(3, "Slack".into(), 10)]);
-        let m = |footprint| Memory { footprint, compressed_or_swapped: 1 };
-        app.apply_process_deep(&[(1, ProcessDeep::Measured(m(40))), (2, ProcessDeep::Measured(m(40))),
-            (3, ProcessDeep::Unavailable)]);
+        app.set_processes(vec![
+            a,
+            ProcessMemory::new(2, "Opera Helper".into(), 100),
+            ProcessMemory::new(3, "Slack".into(), 10),
+        ]);
+        let m = |footprint| Memory {
+            footprint,
+            compressed_or_swapped: 1,
+        };
+        app.apply_process_deep(&[
+            (1, ProcessDeep::Measured(m(40))),
+            (2, ProcessDeep::Measured(m(40))),
+            (3, ProcessDeep::Unavailable),
+        ]);
         let opera = |app: &App| app.groups.iter().find(|g| g.name == "Opera").unwrap().deep;
-        assert_eq!(opera(&app), GroupDeep::Pending, "member values are not added up");
-        assert_eq!(app.groups.iter().find(|g| g.name == "Slack").unwrap().deep, GroupDeep::Unavailable);
+        assert_eq!(
+            opera(&app),
+            GroupDeep::Pending,
+            "member values are not added up"
+        );
+        assert_eq!(
+            app.groups.iter().find(|g| g.name == "Slack").unwrap().deep,
+            GroupDeep::Unavailable
+        );
 
         app.apply_group_deep(vec![1, 2], GroupDeep::Measured(m(50)));
         assert_eq!(opera(&app), GroupDeep::Measured(m(50)));
@@ -717,7 +803,11 @@ mod tests {
         // Scrolled so item 7 is the first visible data row.
         *app.group_state.offset_mut() = 7;
         app.click_table(6 + 3, 10); // first data row on screen
-        assert_eq!(app.selected_process(), Some(("g7".into(), None)), "click at first visible row selects the displayed item, not item 0");
+        assert_eq!(
+            app.selected_process(),
+            Some(("g7".into(), None)),
+            "click at first visible row selects the displayed item, not item 0"
+        );
         app.click_table(6 + 3 + 2, 10);
         assert_eq!(app.selected_process(), Some(("g9".into(), None)));
     }
@@ -727,9 +817,17 @@ mod tests {
         let mut app = app_with_rows(5);
         app.group_state.select(Some(2));
         app.click_table(6 + 2, 10); // header/margin rows
-        assert_eq!(app.selected_process(), Some(("g2".into(), None)), "click above data rows is a no-op");
+        assert_eq!(
+            app.selected_process(),
+            Some(("g2".into(), None)),
+            "click above data rows is a no-op"
+        );
         app.click_table(6 + 3 + 50, 10);
-        assert_eq!(app.selected_process(), Some(("g2".into(), None)), "click past the list is a no-op");
+        assert_eq!(
+            app.selected_process(),
+            Some(("g2".into(), None)),
+            "click past the list is a no-op"
+        );
     }
 
     #[test]
@@ -737,13 +835,25 @@ mod tests {
         let mut app = app_with_rows(30);
         app.group_state.select(Some(0));
         app.page_down();
-        assert_eq!(app.selected_process(), Some(("g19".into(), None)), "page_size = 24-5 = 19");
+        assert_eq!(
+            app.selected_process(),
+            Some(("g19".into(), None)),
+            "page_size = 24-5 = 19"
+        );
         app.page_down();
-        assert_eq!(app.selected_process(), Some(("g29".into(), None)), "clamped to last row");
+        assert_eq!(
+            app.selected_process(),
+            Some(("g29".into(), None)),
+            "clamped to last row"
+        );
         app.page_up();
         assert_eq!(app.selected_process(), Some(("g10".into(), None)));
         app.page_up();
-        assert_eq!(app.selected_process(), Some(("g0".into(), None)), "clamped to first row");
+        assert_eq!(
+            app.selected_process(),
+            Some(("g0".into(), None)),
+            "clamped to first row"
+        );
         app.page_up();
         assert_eq!(app.selected_process(), Some(("g0".into(), None)));
     }
@@ -765,8 +875,16 @@ mod tests {
         assert_eq!(app.click(row1, 10, t(0)), ClickAction::Select);
         assert_eq!(app.selected_process(), Some(("g1".into(), None)));
         assert_eq!(app.click(row1, 10, t(100)), ClickAction::ToggleExpand);
-        assert_eq!(app.expanded_group.as_deref(), Some("g1"), "clicked group toggled");
-        assert_eq!(app.selected_process(), Some(("g1".into(), None)), "clicked row stays active");
+        assert_eq!(
+            app.expanded_group.as_deref(),
+            Some("g1"),
+            "clicked group toggled"
+        );
+        assert_eq!(
+            app.selected_process(),
+            Some(("g1".into(), None)),
+            "clicked row stays active"
+        );
     }
 
     #[test]
@@ -782,7 +900,11 @@ mod tests {
         app.expanded_group = None;
         app.row_map.entries.remove(1);
         let action = app.click(6 + 3 + 3, 10, t(100));
-        assert_eq!(action, ClickAction::Select, "shifted row must not read as double");
+        assert_eq!(
+            action,
+            ClickAction::Select,
+            "shifted row must not read as double"
+        );
         assert_eq!(app.expanded_group, None, "no accidental toggle");
     }
 
@@ -794,7 +916,11 @@ mod tests {
         let child_row = 6 + 3 + 1;
         app.click(child_row, 10, t(0));
         assert_eq!(app.click(child_row, 10, t(100)), ClickAction::OpenDetail);
-        assert_eq!(app.expanded_group.as_deref(), Some("g0"), "detail double-click must not collapse");
+        assert_eq!(
+            app.expanded_group.as_deref(),
+            Some("g0"),
+            "detail double-click must not collapse"
+        );
     }
 
     #[test]
@@ -825,7 +951,11 @@ mod tests {
             .map(|n| (n, None))
             .collect();
         app.resync_selection();
-        assert_eq!(app.group_state.selected(), Some(0), "highlight follows g2 to its new row");
+        assert_eq!(
+            app.group_state.selected(),
+            Some(0),
+            "highlight follows g2 to its new row"
+        );
         assert_eq!(app.selected_process().map(|(n, _)| n), Some("g2".into()));
     }
 
@@ -837,7 +967,11 @@ mod tests {
         app.expanded_group = Some("com".into());
         app.selected_key = Some(("bb".into(), None));
         app.group_state.select(Some(1)); // bb's header row
-        app.row_map.entries = vec![("com".into(), None), ("bb".into(), None), ("x".into(), None)];
+        app.row_map.entries = vec![
+            ("com".into(), None),
+            ("bb".into(), None),
+            ("x".into(), None),
+        ];
         app.toggle_expand();
         assert_eq!(app.expanded_group.as_deref(), Some("bb"));
         app.toggle_expand();

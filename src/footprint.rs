@@ -45,7 +45,9 @@ struct FootprintOutput {
     errors: Vec<serde_json::Value>,
 }
 
-fn one() -> u64 { 1 }
+fn one() -> u64 {
+    1
+}
 
 #[derive(Debug, Deserialize)]
 struct Summary {
@@ -127,7 +129,8 @@ mod tests {
         // memory private to each process; the shared region appears once in
         // the summary. Adding categories would miss it, and adding the
         // per-process `footprint` ledgers would count it twice.
-        let m = parse_set(r#"{
+        let m = parse_set(
+            r#"{
             "unit": "byte", "bytes per unit": 1,
             "total footprint": 50, "errors": [], "warnings": [],
             "summary": {"total": {"dirty": 50, "swapped": 30}},
@@ -136,19 +139,41 @@ mod tests {
                 {"pid": 8, "footprint": 40, "categories": {"a": {"dirty": 5, "swapped": 2}}},
                 {"pid": 7, "footprint": 45, "categories": {"a": {"dirty": 10, "swapped": 3}}}
             ]
-        }"#).unwrap();
+        }"#,
+        )
+        .unwrap();
         assert_eq!(m.pids, vec![7, 8]);
-        assert_eq!(m.memory, Memory { footprint: 50, compressed_or_swapped: 30 });
+        assert_eq!(
+            m.memory,
+            Memory {
+                footprint: 50,
+                compressed_or_swapped: 30
+            }
+        );
     }
 
     #[test]
     fn units_scale_and_reported_errors_fail() {
-        let m = parse_set(r#"{"bytes per unit": 16384, "total footprint": 2,
-            "summary": {"total": {"swapped": 1}}, "processes": [{"pid": 1}]}"#).unwrap();
-        assert_eq!(m.memory, Memory { footprint: 32768, compressed_or_swapped: 16384 });
+        let m = parse_set(
+            r#"{"bytes per unit": 16384, "total footprint": 2,
+            "summary": {"total": {"swapped": 1}}, "processes": [{"pid": 1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            m.memory,
+            Memory {
+                footprint: 32768,
+                compressed_or_swapped: 16384
+            }
+        );
 
-        assert!(parse_set(r#"{"total footprint": 2, "errors": ["x"],
-            "summary": {"total": {"swapped": 1}}, "processes": []}"#).is_err());
+        assert!(
+            parse_set(
+                r#"{"total footprint": 2, "errors": ["x"],
+            "summary": {"total": {"swapped": 1}}, "processes": []}"#
+            )
+            .is_err()
+        );
         assert!(parse_set("{}").is_err());
     }
 
@@ -161,8 +186,14 @@ mod tests {
         const SHARED: usize = 64 * 1024 * 1024;
         const MIB: u64 = 1024 * 1024;
         unsafe {
-            let region = libc::mmap(std::ptr::null_mut(), SHARED, libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED | libc::MAP_ANON, -1, 0);
+            let region = libc::mmap(
+                std::ptr::null_mut(),
+                SHARED,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED | libc::MAP_ANON,
+                -1,
+                0,
+            );
             assert_ne!(region, libc::MAP_FAILED);
             let (mut ready, mut release) = ([0; 2], [0; 2]);
             assert_eq!(libc::pipe(ready.as_mut_ptr()), 0);
@@ -199,8 +230,13 @@ mod tests {
             }
             libc::munmap(region, SHARED);
 
-            let alone: Vec<Memory> = children.iter()
-                .map(|pid| measure_set(&[*pid]).expect("footprint reads own child").memory)
+            let alone: Vec<Memory> = children
+                .iter()
+                .map(|pid| {
+                    measure_set(&[*pid])
+                        .expect("footprint reads own child")
+                        .memory
+                })
                 .collect();
             let both = measure_set(&children).expect("footprint reads both children");
 
@@ -212,12 +248,21 @@ mod tests {
             assert_eq!(both.pids, crate::deep::group_key(children.iter().copied()));
             let sum = alone[0].footprint + alone[1].footprint;
             for m in &alone {
-                assert!(m.footprint >= SHARED as u64, "each child alone holds the region: {alone:?}");
+                assert!(
+                    m.footprint >= SHARED as u64,
+                    "each child alone holds the region: {alone:?}"
+                );
             }
-            assert!(sum - both.memory.footprint >= SHARED as u64 - 8 * MIB,
-                "the pair counts the region once: alone {alone:?}, both {:?}", both.memory);
-            assert!(both.memory.footprint >= alone[0].footprint.max(alone[1].footprint) - 8 * MIB,
-                "a set is at least its largest member: alone {alone:?}, both {:?}", both.memory);
+            assert!(
+                sum - both.memory.footprint >= SHARED as u64 - 8 * MIB,
+                "the pair counts the region once: alone {alone:?}, both {:?}",
+                both.memory
+            );
+            assert!(
+                both.memory.footprint >= alone[0].footprint.max(alone[1].footprint) - 8 * MIB,
+                "a set is at least its largest member: alone {alone:?}, both {:?}",
+                both.memory
+            );
         }
     }
 }

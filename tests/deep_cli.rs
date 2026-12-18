@@ -64,7 +64,12 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
     let mut children: Vec<_> = (0..2)
         .map(|_| {
             Command::new(&me)
-                .args(["--ignored", "--exact", "fixture_sleeper", "--test-threads=1"])
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "fixture_sleeper",
+                    "--test-threads=1",
+                ])
                 .env("MEMO_FIXTURE_SLEEP", "1")
                 .stdout(std::process::Stdio::null())
                 .spawn()
@@ -87,7 +92,10 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
             .output()
             .expect("run memo");
         assert!(output.status.success(), "{output:?}");
-        (String::from_utf8(output.stdout).unwrap(), fs::read_to_string(&log).unwrap())
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            fs::read_to_string(&log).unwrap(),
+        )
     };
     let our_row = |report: &str| -> Vec<String> {
         report
@@ -104,7 +112,12 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
     let group_calls = |calls: &str| -> Vec<Vec<i32>> {
         calls
             .lines()
-            .map(|call| call.split_whitespace().skip(4).filter_map(|a| a.parse().ok()).collect())
+            .map(|call| {
+                call.split_whitespace()
+                    .skip(4)
+                    .filter_map(|a| a.parse().ok())
+                    .collect()
+            })
             .filter(|pids: &Vec<i32>| pids.len() > 1 && ours.iter().all(|p| pids.contains(p)))
             .collect()
     };
@@ -114,9 +127,14 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
     // A child footprint cannot read alone but reads in the group call, and a
     // child footprint never reads.
     let child = children[0].id().to_string();
-    let (alone_fails, alone_fails_calls) =
-        run(&["--cli", "--group", "app"], &[("MEMO_FAKE_ALONE_FAILS", child.clone())]);
-    let (hidden, hidden_calls) = run(&["--cli", "--group", "app"], &[("MEMO_FAKE_HIDDEN", child.clone())]);
+    let (alone_fails, alone_fails_calls) = run(
+        &["--cli", "--group", "app"],
+        &[("MEMO_FAKE_ALONE_FAILS", child.clone())],
+    );
+    let (hidden, hidden_calls) = run(
+        &["--cli", "--group", "app"],
+        &[("MEMO_FAKE_HIDDEN", child.clone())],
+    );
     let (hidden_ps, _) = run(&["--cli", "--ps"], &[("MEMO_FAKE_HIDDEN", child.clone())]);
     for child in &mut children {
         let _ = child.kill();
@@ -127,43 +145,94 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
     for call in calls.lines() {
         let args: Vec<_> = call.split_whitespace().collect();
         assert_eq!(&args[..3], ["-f", "bytes", "-j"], "{call}");
-        assert!(args[4..].chunks(2).all(|pair| pair[0] == "--pid" && pair[1].parse::<i32>().is_ok()), "{call}");
+        assert!(
+            args[4..]
+                .chunks(2)
+                .all(|pair| pair[0] == "--pid" && pair[1].parse::<i32>().is_ok()),
+            "{call}"
+        );
     }
 
     // Our row: one call over exactly its PIDs, and the row shows that call.
     let row = our_row(&grouped);
     let members: u64 = row[1].parse().unwrap();
     assert!(members >= 3, "test process and two children: {row:?}");
-    let complete = [size((4 * members + 20) * MIB), size((10 * members + 32) * MIB)];
-    assert!(row.ends_with(&complete), "row shows the group call, not {members} × 42 MiB: {row:?}");
+    let complete = [
+        size((4 * members + 20) * MIB),
+        size((10 * members + 32) * MIB),
+    ];
+    assert!(
+        row.ends_with(&complete),
+        "row shows the group call, not {members} × 42 MiB: {row:?}"
+    );
     let calls_for_row = group_calls(&calls);
-    assert_eq!(calls_for_row.len(), 1, "one call for the row: {calls_for_row:?}");
-    assert_eq!(calls_for_row[0].len() as u64, members, "the call holds exactly the row's PIDs");
-    assert!(calls.lines().filter(|c| c.split_whitespace().count() == 6).count() > 0, "per-process calls");
+    assert_eq!(
+        calls_for_row.len(),
+        1,
+        "one call for the row: {calls_for_row:?}"
+    );
+    assert_eq!(
+        calls_for_row[0].len() as u64,
+        members,
+        "the call holds exactly the row's PIDs"
+    );
+    assert!(
+        calls
+            .lines()
+            .filter(|c| c.split_whitespace().count() == 6)
+            .count()
+            > 0,
+        "per-process calls"
+    );
     assert!(grouped.contains("RSS SUM"), "{grouped}");
 
     // Unreadable alone, readable in the group call: the row is complete and
     // the group call still held the child.
     let recovered = our_row(&alone_fails);
     assert_eq!(recovered[1], row[1], "{alone_fails}");
-    assert!(recovered.ends_with(&complete), "complete, not ≥: {recovered:?}");
-    assert!(group_calls(&alone_fails_calls).iter().any(|c| c.len() as u64 == members));
+    assert!(
+        recovered.ends_with(&complete),
+        "complete, not ≥: {recovered:?}"
+    );
+    assert!(
+        group_calls(&alone_fails_calls)
+            .iter()
+            .any(|c| c.len() as u64 == members)
+    );
 
     // Never readable: the child stays in the row and in the group call, and
     // the row is a lower bound from the readable subset.
     let partial = our_row(&hidden);
-    assert_eq!(partial[1], row[1], "the unreadable child is still a member: {hidden}");
+    assert_eq!(
+        partial[1], row[1],
+        "the unreadable child is still a member: {hidden}"
+    );
     let lower = [
         format!("≥{}", size((4 * (members - 1) + 20) * MIB)),
         format!("≥{}", size((10 * (members - 1) + 32) * MIB)),
     ];
-    assert!(partial.ends_with(&lower), "lower bound, not complete: {partial:?}");
-    assert!(group_calls(&hidden_calls).iter().any(|c| c.len() as u64 == members), "{hidden_calls}");
+    assert!(
+        partial.ends_with(&lower),
+        "lower bound, not complete: {partial:?}"
+    );
+    assert!(
+        group_calls(&hidden_calls)
+            .iter()
+            .any(|c| c.len() as u64 == members),
+        "{hidden_calls}"
+    );
     let hidden_line = hidden_ps
         .lines()
         .find(|line| line.split_whitespace().next() == Some(child.as_str()))
         .unwrap_or_else(|| panic!("unreadable child is listed in --ps:\n{hidden_ps}"));
-    assert!(hidden_line.split_whitespace().rev().take(2).all(|c| c == "n/a"), "{hidden_line}");
+    assert!(
+        hidden_line
+            .split_whitespace()
+            .rev()
+            .take(2)
+            .all(|c| c == "n/a"),
+        "{hidden_line}"
+    );
 
     // Ungrouped rows are each process alone.
     for pid in &ours {
@@ -172,7 +241,10 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
             .find(|line| line.split_whitespace().next() == Some(&pid.to_string()))
             .unwrap_or_else(|| panic!("no --ps row for {pid}:\n{ps}"));
         let cols: Vec<_> = line.split_whitespace().collect();
-        assert!(cols.ends_with(&[&size(24 * MIB), &size(42 * MIB)]), "{line}");
+        assert!(
+            cols.ends_with(&[&size(24 * MIB), &size(42 * MIB)]),
+            "{line}"
+        );
     }
     fs::remove_dir_all(fixture).unwrap();
 }

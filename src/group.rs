@@ -129,16 +129,36 @@ fn canonical_app_name(name: &str, cmdline: &str) -> String {
     let n = name.to_lowercase();
 
     // Well-known multi-process browsers
-    if n.starts_with("google chrome") || n.contains("chrome helper") { return "Google Chrome".into(); }
-    if n.starts_with("firefox") || n.contains("firefox") { return "Firefox".into(); }
-    if n.starts_with("safari") || n.contains("safariweb") { return "Safari".into(); }
-    if n.starts_with("arc") || n.contains("arc helper") { return "Arc".into(); }
-    if n.starts_with("microsoft edge") || n.contains("edge helper") { return "Microsoft Edge".into(); }
-    if n.starts_with("brave") || n.contains("brave helper") { return "Brave".into(); }
-    if n.contains("opera") { return "Opera".into(); }
+    if n.starts_with("google chrome") || n.contains("chrome helper") {
+        return "Google Chrome".into();
+    }
+    if n.starts_with("firefox") || n.contains("firefox") {
+        return "Firefox".into();
+    }
+    if n.starts_with("safari") || n.contains("safariweb") {
+        return "Safari".into();
+    }
+    if n.starts_with("arc") || n.contains("arc helper") {
+        return "Arc".into();
+    }
+    if n.starts_with("microsoft edge") || n.contains("edge helper") {
+        return "Microsoft Edge".into();
+    }
+    if n.starts_with("brave") || n.contains("brave helper") {
+        return "Brave".into();
+    }
+    if n.contains("opera") {
+        return "Opera".into();
+    }
 
     // Electron apps: "X Helper (Renderer)" → "X"
-    for suffix in &[" Helper (Renderer)", " Helper (GPU)", " Helper (Plugin)", " Helper (Service)", " Helper"] {
+    for suffix in &[
+        " Helper (Renderer)",
+        " Helper (GPU)",
+        " Helper (Plugin)",
+        " Helper (Service)",
+        " Helper",
+    ] {
         if let Some(app) = name.strip_suffix(suffix) {
             return app.to_string();
         }
@@ -146,32 +166,69 @@ fn canonical_app_name(name: &str, cmdline: &str) -> String {
 
     // JetBrains IDEs
     if n == "java" || n == "launcher" {
-        for (kw, label) in &[("idea","IntelliJ IDEA"),("webstorm","WebStorm"),("clion","CLion"),
-            ("pycharm","PyCharm"),("goland","GoLand"),("rustrover","RustRover"),("dataspell","DataSpell")] {
-            if cmdline.contains(kw) { return (*label).into(); }
+        for (kw, label) in &[
+            ("idea", "IntelliJ IDEA"),
+            ("webstorm", "WebStorm"),
+            ("clion", "CLion"),
+            ("pycharm", "PyCharm"),
+            ("goland", "GoLand"),
+            ("rustrover", "RustRover"),
+            ("dataspell", "DataSpell"),
+        ] {
+            if cmdline.contains(kw) {
+                return (*label).into();
+            }
         }
     }
 
     // VS Code / Cursor / Windsurf / Codex
-    if n.contains("code helper") || n == "electron" && cmdline.contains("vscode") { return "VS Code".into(); }
-    if n.contains("cursor helper") || n == "electron" && cmdline.contains("cursor") { return "Cursor".into(); }
-    if n.contains("windsurf helper") || n == "electron" && cmdline.contains("windsurf") { return "Windsurf".into(); }
-    if n.contains("codex") { return "Codex".into(); }
+    if n.contains("code helper") || n == "electron" && cmdline.contains("vscode") {
+        return "VS Code".into();
+    }
+    if n.contains("cursor helper") || n == "electron" && cmdline.contains("cursor") {
+        return "Cursor".into();
+    }
+    if n.contains("windsurf helper") || n == "electron" && cmdline.contains("windsurf") {
+        return "Windsurf".into();
+    }
+    if n.contains("codex") {
+        return "Codex".into();
+    }
 
     // Docker
-    if n.starts_with("docker") || n.contains("com.docker") { return "Docker".into(); }
+    if n.starts_with("docker") || n.contains("com.docker") {
+        return "Docker".into();
+    }
     // Chat apps
-    if n.contains("slack") { return "Slack".into(); }
-    if n.contains("discord") { return "Discord".into(); }
-    if n.contains("telegram") { return "Telegram".into(); }
-    if n.contains("zoom") { return "Zoom".into(); }
-    if n.contains("spotify") { return "Spotify".into(); }
+    if n.contains("slack") {
+        return "Slack".into();
+    }
+    if n.contains("discord") {
+        return "Discord".into();
+    }
+    if n.contains("telegram") {
+        return "Telegram".into();
+    }
+    if n.contains("zoom") {
+        return "Zoom".into();
+    }
+    if n.contains("spotify") {
+        return "Spotify".into();
+    }
 
     // Dev runtimes: one row per runtime. The bridge column carries projects.
-    if n == "node" || n == "node-repl" { return "node".into(); }
-    if n == "bun" { return "bun".into(); }
-    if n == "deno" { return "deno".into(); }
-    if n == "python" || n == "python2" || n.starts_with("python3") { return "Python".into(); }
+    if n == "node" || n == "node-repl" {
+        return "node".into();
+    }
+    if n == "bun" {
+        return "bun".into();
+    }
+    if n == "deno" {
+        return "deno".into();
+    }
+    if n == "python" || n == "python2" || n.starts_with("python3") {
+        return "Python".into();
+    }
 
     name.to_string()
 }
@@ -179,14 +236,30 @@ fn canonical_app_name(name: &str, cmdline: &str) -> String {
 // ─── Project resolution: cwd → nearest marker ──────────────────────────────
 
 pub(crate) const MARKERS: &[&str] = &[
-    ".git", "package.json", "pyproject.toml", "bun.lockb", "bun.lock",
-    "Cargo.toml", "go.mod", "pom.xml", "Makefile", "composer.json",
+    ".git",
+    "package.json",
+    "pyproject.toml",
+    "bun.lockb",
+    "bun.lock",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "Makefile",
+    "composer.json",
 ];
 
 /// Paths under home that are NOT projects (editor/CLI internals). Home-relative.
 const EXCLUDE_SUFFIXES: &[&str] = &[
-    "/Library", "/.cache", "/.local", "/.bun/install", "/.npm",
-    "/.cargo", "/.config", "/.rustup", "/.volta", "/.nvm",
+    "/Library",
+    "/.cache",
+    "/.local",
+    "/.bun/install",
+    "/.npm",
+    "/.cargo",
+    "/.config",
+    "/.rustup",
+    "/.volta",
+    "/.nvm",
 ];
 
 fn home_dir() -> String {
@@ -205,10 +278,16 @@ fn excluded_in(path: &str, home: &str) -> bool {
 /// Walk up from `dir` to the nearest project marker. Only considers paths under
 /// `home`; excludes editor/CLI internals. None if no marker found.
 fn find_marker_up_in(dir: &str, home: &str) -> Option<String> {
-    if dir.is_empty() || !dir.starts_with('/') { return None; }
-    if excluded_in(dir, home) { return None; }
+    if dir.is_empty() || !dir.starts_with('/') {
+        return None;
+    }
+    if excluded_in(dir, home) {
+        return None;
+    }
     let home_prefix = format!("{}/", home);
-    if dir != home && !dir.starts_with(&home_prefix) { return None; }
+    if dir != home && !dir.starts_with(&home_prefix) {
+        return None;
+    }
 
     let mut d = PathBuf::from(dir);
     loop {
@@ -217,7 +296,9 @@ fn find_marker_up_in(dir: &str, home: &str) -> Option<String> {
                 return Some(d.to_string_lossy().to_string());
             }
         }
-        if !d.pop() { break; }
+        if !d.pop() {
+            break;
+        }
         if d == PathBuf::from(home) {
             // Check home itself once, then stop — never walk above $HOME.
             for m in MARKERS {
@@ -234,11 +315,15 @@ fn find_marker_up_in(dir: &str, home: &str) -> Option<String> {
 /// Resolve a project root: prefer cwd, fall back to the first home-relative
 /// path in cmdline. None if the process isn't under a project.
 fn project_root_in(cwd: &str, cmdline: &str, home: &str) -> Option<String> {
-    if let Some(r) = find_marker_up_in(cwd, home) { return Some(r); }
+    if let Some(r) = find_marker_up_in(cwd, home) {
+        return Some(r);
+    }
     let home_prefix = format!("{}/", home);
     for tok in cmdline.split_whitespace() {
         if tok.starts_with(&home_prefix) {
-            if let Some(r) = find_marker_up_in(tok, home) { return Some(r); }
+            if let Some(r) = find_marker_up_in(tok, home) {
+                return Some(r);
+            }
         }
     }
     None
@@ -247,23 +332,34 @@ fn project_root_in(cwd: &str, cmdline: &str, home: &str) -> Option<String> {
 /// Map a process name to a runtime family label for the bridge column.
 fn runtime_family(name: &str) -> String {
     let n = name.trim_start_matches('-').to_lowercase();
-    if matches!(n.as_str(), "node" | "node-repl" | "npm" | "npx" | "yarn" | "pnpm") {
+    if matches!(
+        n.as_str(),
+        "node" | "node-repl" | "npm" | "npx" | "yarn" | "pnpm"
+    ) {
         return "node".into();
     }
-    if n == "bun" { return "bun".into(); }
-    if n == "deno" { return "deno".into(); }
+    if n == "bun" {
+        return "bun".into();
+    }
+    if n == "deno" {
+        return "deno".into();
+    }
     if n == "python" || n == "python2" || n.starts_with("python3") || n == "uv" || n == "poetry" {
         return "python".into();
     }
     if matches!(n.as_str(), "ruby" | "rails" | "bundle" | "rake") {
         return "ruby".into();
     }
-    if n == "go" { return "go".into(); }
+    if n == "go" {
+        return "go".into();
+    }
     n
 }
 
 fn shorten_in(path: &str, home: &str) -> String {
-    if path == home { return "~".into(); }
+    if path == home {
+        return "~".into();
+    }
     if let Some(rest) = path.strip_prefix(&format!("{}/", home)) {
         return format!("~/{}", rest);
     }
@@ -290,24 +386,40 @@ fn group_processes_in(processes: &[ProcessMemory], mode: GroupMode, home: &str) 
             },
             GroupMode::App => (GroupKind::App, canonical_app_name(&p.name, &p.cmdline)),
         };
-        buckets.entry(key).or_insert_with(|| (kind, Vec::new())).1.push(p.clone());
+        buckets
+            .entry(key)
+            .or_insert_with(|| (kind, Vec::new()))
+            .1
+            .push(p.clone());
     }
 
     let mut result: Vec<AppGroup> = buckets
         .into_iter()
         .map(|(key, (kind, mut procs))| {
             procs.sort_by(|a, b| b.rss.cmp(&a.rss));
-            let name = if kind == GroupKind::Project { shorten_in(&key, home) } else { key };
+            let name = if kind == GroupKind::Project {
+                shorten_in(&key, home)
+            } else {
+                key
+            };
             let mut g = AppGroup {
-                name, kind, processes: procs,
-                total_rss: 0, deep: GroupDeep::Pending, thread_count: 0,
+                name,
+                kind,
+                processes: procs,
+                total_rss: 0,
+                deep: GroupDeep::Pending,
+                thread_count: 0,
             };
             g.recalc();
             g
         })
         .collect();
 
-    result.sort_by(|a, b| b.total_rss.cmp(&a.total_rss).then_with(|| a.name.cmp(&b.name)));
+    result.sort_by(|a, b| {
+        b.total_rss
+            .cmp(&a.total_rss)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     result
 }
 
@@ -317,7 +429,11 @@ pub fn multi_process_keys(processes: &[ProcessMemory], modes: &[GroupMode]) -> V
     multi_process_keys_in(processes, modes, &home_dir())
 }
 
-fn multi_process_keys_in(processes: &[ProcessMemory], modes: &[GroupMode], home: &str) -> Vec<GroupKey> {
+fn multi_process_keys_in(
+    processes: &[ProcessMemory],
+    modes: &[GroupMode],
+    home: &str,
+) -> Vec<GroupKey> {
     let mut seen = std::collections::HashSet::new();
     let mut keys = Vec::new();
     for mode in modes {
@@ -355,8 +471,14 @@ mod tests {
 
     fn pm_cwd(pid: i32, name: &str, rss: u64, cwd: &str, cmdline: &str) -> ProcessMemory {
         ProcessMemory {
-            pid, name: name.into(), cmdline: cmdline.into(), cwd: cwd.into(),
-            termination_identity: None, rss, deep: Default::default(), threads: 1,
+            pid,
+            name: name.into(),
+            cmdline: cmdline.into(),
+            cwd: cwd.into(),
+            termination_identity: None,
+            rss,
+            deep: Default::default(),
+            threads: 1,
         }
     }
 
@@ -364,7 +486,10 @@ mod tests {
     fn group_deep_comes_from_its_own_set_not_member_sums() {
         use crate::deep::ProcessDeep;
         use crate::footprint::Memory;
-        let m = |footprint| Memory { footprint, compressed_or_swapped: footprint / 2 };
+        let m = |footprint| Memory {
+            footprint,
+            compressed_or_swapped: footprint / 2,
+        };
         let mut a = pm(1, "Opera", 100);
         a.deep = ProcessDeep::Measured(m(40));
         let mut b = pm(2, "Opera Helper (Renderer)", 100);
@@ -375,12 +500,20 @@ mod tests {
 
         let opera = groups.iter_mut().find(|g| g.name == "Opera").unwrap();
         assert_eq!(opera.key(), vec![1, 2]);
-        assert_eq!(opera.deep, GroupDeep::Pending, "multi-process groups wait for their own call");
+        assert_eq!(
+            opera.deep,
+            GroupDeep::Pending,
+            "multi-process groups wait for their own call"
+        );
         let measured = HashMap::from([(vec![1, 2], GroupDeep::Measured(m(50)))]);
         opera.resolve_deep(&measured, true);
         assert_eq!(opera.footprint(), Some(50), "group value, not 40 + 40");
         opera.resolve_deep(&HashMap::new(), true);
-        assert_eq!(opera.deep, GroupDeep::Unavailable, "settled without a value is unavailable");
+        assert_eq!(
+            opera.deep,
+            GroupDeep::Unavailable,
+            "settled without a value is unavailable"
+        );
 
         let telegram = groups.iter().find(|g| g.name == "Telegram").unwrap();
         assert_eq!(telegram.deep, GroupDeep::Unavailable, "not zero");
@@ -400,16 +533,23 @@ mod tests {
             pm_cwd(4, "Slack", 5, "/", ""),
         ];
         let keys = multi_process_keys_in(&procs, &[GroupMode::Project, GroupMode::App], &home);
-        assert_eq!(keys, vec![vec![1, 2, 3], vec![1, 2]], "project row, then the node row; singles skipped");
+        assert_eq!(
+            keys,
+            vec![vec![1, 2, 3], vec![1, 2]],
+            "project row, then the node row; singles skipped"
+        );
     }
 
     #[test]
     fn app_mode_groups_chrome_helpers() {
-        let groups = group_processes(&[
-            pm(1, "Google Chrome", 100),
-            pm(2, "Google Chrome Helper (Renderer)", 200),
-            pm(3, "Google Chrome Helper (GPU)", 50),
-        ], GroupMode::App);
+        let groups = group_processes(
+            &[
+                pm(1, "Google Chrome", 100),
+                pm(2, "Google Chrome Helper (Renderer)", 200),
+                pm(3, "Google Chrome Helper (GPU)", 50),
+            ],
+            GroupMode::App,
+        );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "Google Chrome");
         assert_eq!(groups[0].kind, GroupKind::App);
@@ -426,10 +566,14 @@ mod tests {
         fs::create_dir_all(format!("{}/projB", home)).unwrap();
         fs::write(format!("{}/projA/package.json", home), "{}").unwrap();
         fs::write(format!("{}/projB/package.json", home), "{}").unwrap();
-        let groups = group_processes_in(&[
-            pm_cwd(10, "node", 300, &format!("{}/projA", home), "node vite"),
-            pm_cwd(11, "node", 200, &format!("{}/projB", home), "node vite"),
-        ], GroupMode::App, &home);
+        let groups = group_processes_in(
+            &[
+                pm_cwd(10, "node", 300, &format!("{}/projA", home), "node vite"),
+                pm_cwd(11, "node", 200, &format!("{}/projB", home), "node vite"),
+            ],
+            GroupMode::App,
+            &home,
+        );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "node");
         assert_eq!(groups[0].bridge_in(GroupMode::App, &home), "2 projects");
@@ -440,36 +584,80 @@ mod tests {
         let home = fake_home();
         fs::create_dir_all(format!("{}/self-calendar", home)).unwrap();
         fs::write(format!("{}/self-calendar/.git", home), "").unwrap();
-        let groups = group_processes_in(&[
-            pm_cwd(1, "node", 500, &format!("{}/self-calendar", home), "node vite"),
-            pm_cwd(2, "bun", 300, &format!("{}/self-calendar", home), "bun start"),
-            pm_cwd(3, "-zsh", 10, &format!("{}/self-calendar", home), "-zsh"),
-        ], GroupMode::Project, &home);
+        let groups = group_processes_in(
+            &[
+                pm_cwd(
+                    1,
+                    "node",
+                    500,
+                    &format!("{}/self-calendar", home),
+                    "node vite",
+                ),
+                pm_cwd(
+                    2,
+                    "bun",
+                    300,
+                    &format!("{}/self-calendar", home),
+                    "bun start",
+                ),
+                pm_cwd(3, "-zsh", 10, &format!("{}/self-calendar", home), "-zsh"),
+            ],
+            GroupMode::Project,
+            &home,
+        );
         assert_eq!(groups.len(), 1, "all three collapse to one project group");
         assert_eq!(groups[0].kind, GroupKind::Project);
         assert!(groups[0].name.ends_with("self-calendar"));
         assert_eq!(groups[0].processes.len(), 3);
         // runtime breakdown, count-sorted then name-sorted: bun:1 node:1 zsh:1
-        assert_eq!(groups[0].bridge_in(GroupMode::Project, &home), "bun:1 node:1 zsh:1");
-        assert_eq!(groups[0].bridge_tokens_in(GroupMode::Project, &home),
-            vec![("bun".to_string(), 1), ("node".to_string(), 1), ("zsh".to_string(), 1)]);
+        assert_eq!(
+            groups[0].bridge_in(GroupMode::Project, &home),
+            "bun:1 node:1 zsh:1"
+        );
+        assert_eq!(
+            groups[0].bridge_tokens_in(GroupMode::Project, &home),
+            vec![
+                ("bun".to_string(), 1),
+                ("node".to_string(), 1),
+                ("zsh".to_string(), 1)
+            ]
+        );
     }
 
     #[test]
     fn bridge_tokens_empty_for_app_fallback_group() {
         let home = fake_home();
-        let groups = group_processes_in(&[
-            pm_cwd(1, "Slack Helper (Renderer)", 200, "/nonexistent", ""),
-        ], GroupMode::Project, &home);
-        assert_eq!(groups[0].bridge_tokens_in(GroupMode::Project, &home), Vec::new());
+        let groups = group_processes_in(
+            &[pm_cwd(
+                1,
+                "Slack Helper (Renderer)",
+                200,
+                "/nonexistent",
+                "",
+            )],
+            GroupMode::Project,
+            &home,
+        );
+        assert_eq!(
+            groups[0].bridge_tokens_in(GroupMode::Project, &home),
+            Vec::new()
+        );
     }
 
     #[test]
     fn project_mode_app_fallback_for_slack() {
         let home = fake_home();
-        let groups = group_processes_in(&[
-            pm_cwd(1, "Slack Helper (Renderer)", 200, "/nonexistent", ""),
-        ], GroupMode::Project, &home);
+        let groups = group_processes_in(
+            &[pm_cwd(
+                1,
+                "Slack Helper (Renderer)",
+                200,
+                "/nonexistent",
+                "",
+            )],
+            GroupMode::Project,
+            &home,
+        );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "Slack");
         assert_eq!(groups[0].kind, GroupKind::App);
@@ -480,8 +668,7 @@ mod tests {
         let home = fake_home();
         fs::create_dir_all(format!("{}/proj/vendor/pkg/deep", home)).unwrap();
         fs::write(format!("{}/proj/.git", home), "").unwrap();
-        let root = find_marker_up_in(
-            &format!("{}/proj/vendor/pkg/deep", home), &home);
+        let root = find_marker_up_in(&format!("{}/proj/vendor/pkg/deep", home), &home);
         assert_eq!(root.as_deref(), Some(format!("{}/proj", home).as_str()));
     }
 
@@ -493,7 +680,10 @@ mod tests {
         fs::write(format!("{}/package.json", zed), "{}").unwrap();
         // Even though a marker exists, the path is excluded.
         let root = find_marker_up_in(&zed, &home);
-        assert!(root.is_none(), "editor internal paths must not become projects");
+        assert!(
+            root.is_none(),
+            "editor internal paths must not become projects"
+        );
     }
 
     #[test]

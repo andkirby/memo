@@ -27,13 +27,13 @@ const TABLE_WIDTHS: [Constraint; 6] = [
 const HIGHLIGHT_SYMBOL: &str = ">> ";
 
 pub fn ui(f: &mut Frame, app: &mut App) {
-    app.popup_area = None;   // cleared each frame; set by render_detail_popup
+    app.popup_area = None; // cleared each frame; set by render_detail_popup
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(6),   // System overview
-            Constraint::Min(0),      // Process table
-            Constraint::Length(4),   // Status bar
+            Constraint::Length(6), // System overview
+            Constraint::Min(0),    // Process table
+            Constraint::Length(4), // Status bar
         ])
         .split(f.area());
 
@@ -61,10 +61,10 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
     let cols = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),   // RAM segmented bar
-            Constraint::Length(1),   // RAM label
-            Constraint::Length(1),   // Swap bar
-            Constraint::Length(1),   // Swap label + health
+            Constraint::Length(1), // RAM segmented bar
+            Constraint::Length(1), // RAM label
+            Constraint::Length(1), // Swap bar
+            Constraint::Length(1), // Swap label + health
         ])
         .split(inner);
 
@@ -81,10 +81,10 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
 
         // Build segmented bar with unicode block characters
         let segments = [
-            (app_pct,    Color::Rgb(220, 120, 60)),  // warm orange — app
-            (wired_pct,  Color::Rgb(70, 180, 220)),  // cyan — wired
-            (comp_pct,   Color::Rgb(180, 100, 220)), // purple — compressed
-            (cache_pct,  Color::Rgb(80, 180, 120)),  // green — cache
+            (app_pct, Color::Rgb(220, 120, 60)),   // warm orange — app
+            (wired_pct, Color::Rgb(70, 180, 220)), // cyan — wired
+            (comp_pct, Color::Rgb(180, 100, 220)), // purple — compressed
+            (cache_pct, Color::Rgb(80, 180, 120)), // green — cache
         ];
         let filled: usize = (used_pct * bar_width as f64).round() as usize;
         let empty = bar_width.saturating_sub(filled);
@@ -95,10 +95,7 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
             let w = (*pct * bar_width as f64).round() as usize;
             let w = w.min(remaining as usize);
             if w > 0 {
-                bar_spans.push(Span::styled(
-                    "▄".repeat(w),
-                    Style::default().fg(*color),
-                ));
+                bar_spans.push(Span::styled("▄".repeat(w), Style::default().fg(*color)));
                 remaining -= w as f64;
             }
         }
@@ -113,25 +110,57 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
 
         // RAM label line
         let ram_label = Line::from(vec![
-            Span::styled(" Mem ", Style::default().fg(Color::Rgb(220, 120, 60)).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                " Mem ",
+                Style::default()
+                    .fg(Color::Rgb(220, 120, 60))
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(
                 format!("{:.1}%", used_pct * 100.0),
-                Style::default().fg(if used_pct > 0.90 { Color::Red } else if used_pct > 0.75 { Color::Yellow } else { Color::Green }).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(if used_pct > 0.90 {
+                        Color::Red
+                    } else if used_pct > 0.75 {
+                        Color::Yellow
+                    } else {
+                        Color::Green
+                    })
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::raw("  "),
-            Span::styled(format!("{} / {}", format_size(mem.used_bytes), format_size(mem.total_bytes)), Style::default().fg(Color::Rgb(180, 180, 190))),
+            Span::styled(
+                format!(
+                    "{} / {}",
+                    format_size(mem.used_bytes),
+                    format_size(mem.total_bytes)
+                ),
+                Style::default().fg(Color::Rgb(180, 180, 190)),
+            ),
             Span::raw("    "),
             Span::styled("■", Style::default().fg(Color::Rgb(220, 120, 60))),
-            Span::styled(format!(" App {}", format_size(mem.app_memory)), Style::default().fg(Color::Rgb(140, 140, 150))),
+            Span::styled(
+                format!(" App {}", format_size(mem.app_memory)),
+                Style::default().fg(Color::Rgb(140, 140, 150)),
+            ),
             Span::raw("  "),
             Span::styled("■", Style::default().fg(Color::Rgb(70, 180, 220))),
-            Span::styled(format!(" Wired {}", format_size(mem.wired)), Style::default().fg(Color::Rgb(140, 140, 150))),
+            Span::styled(
+                format!(" Wired {}", format_size(mem.wired)),
+                Style::default().fg(Color::Rgb(140, 140, 150)),
+            ),
             Span::raw("  "),
             Span::styled("■", Style::default().fg(Color::Rgb(180, 100, 220))),
-            Span::styled(format!(" Compressed {}", format_size(mem.compressed)), Style::default().fg(Color::Rgb(140, 140, 150))),
+            Span::styled(
+                format!(" Compressed {}", format_size(mem.compressed)),
+                Style::default().fg(Color::Rgb(140, 140, 150)),
+            ),
             Span::raw("  "),
             Span::styled("■", Style::default().fg(Color::Rgb(80, 180, 120))),
-            Span::styled(format!(" Cache {}", format_size(mem.cache)), Style::default().fg(Color::Rgb(140, 140, 150))),
+            Span::styled(
+                format!(" Cache {}", format_size(mem.cache)),
+                Style::default().fg(Color::Rgb(140, 140, 150)),
+            ),
         ]);
         f.render_widget(Paragraph::new(ram_label), cols[1]);
 
@@ -139,7 +168,13 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
         let swap_pct = mem.swap_pct() / 100.0;
         let swap_filled = (swap_pct * bar_width as f64).round() as usize;
         let swap_empty = bar_width.saturating_sub(swap_filled);
-        let swap_color = if swap_pct > 0.80 { Color::Rgb(220, 60, 60) } else if swap_pct > 0.50 { Color::Rgb(220, 160, 60) } else { Color::Rgb(60, 180, 120) };
+        let swap_color = if swap_pct > 0.80 {
+            Color::Rgb(220, 60, 60)
+        } else if swap_pct > 0.50 {
+            Color::Rgb(220, 160, 60)
+        } else {
+            Color::Rgb(60, 180, 120)
+        };
 
         let mut swap_bar_spans: Vec<Span> = Vec::new();
         if swap_filled > 0 {
@@ -158,24 +193,57 @@ fn render_overview(f: &mut Frame, app: &mut App, area: Rect) {
 
         // Swap label + health
         let (health, health_color) = app.health_status();
-        let warning = if mem.swap_pct() > 80.0 { " ⚠ swapping" } else { "" };
-        let noun = match app.group_mode { GroupMode::Project => "projects", GroupMode::App => "apps" };
+        let warning = if mem.swap_pct() > 80.0 {
+            " ⚠ swapping"
+        } else {
+            ""
+        };
+        let noun = match app.group_mode {
+            GroupMode::Project => "projects",
+            GroupMode::App => "apps",
+        };
         let swap_label = Line::from(vec![
-            Span::styled(" Disk swap ", Style::default().fg(Color::Rgb(70, 180, 220)).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                " Disk swap ",
+                Style::default()
+                    .fg(Color::Rgb(70, 180, 220))
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(
                 format!("{:.1}%", mem.swap_pct()),
-                Style::default().fg(if swap_pct > 0.80 { Color::Red } else if swap_pct > 0.50 { Color::Yellow } else { Color::Green }).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(if swap_pct > 0.80 {
+                        Color::Red
+                    } else if swap_pct > 0.50 {
+                        Color::Yellow
+                    } else {
+                        Color::Green
+                    })
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::raw("  "),
-            Span::styled(format!("{} / {}", format_size(mem.swap_used), format_size(mem.swap_total)), Style::default().fg(Color::Rgb(180, 180, 190))),
+            Span::styled(
+                format!(
+                    "{} / {}",
+                    format_size(mem.swap_used),
+                    format_size(mem.swap_total)
+                ),
+                Style::default().fg(Color::Rgb(180, 180, 190)),
+            ),
             Span::raw("   "),
             Span::styled("● ", Style::default().fg(health_color)),
-            Span::styled(health, Style::default().fg(health_color).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                health,
+                Style::default()
+                    .fg(health_color)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::raw("  "),
             Span::styled(
                 {
                     let (measured, unavailable) = app.deep_coverage();
-                    format!("{} {} · {} procs · {} RSS sum · footprint read {} · n/a {}{}",
+                    format!(
+                        "{} {} · {} procs · {} RSS sum · footprint read {} · n/a {}{}",
                         app.groups.len(),
                         noun,
                         app.all_processes.len(),
@@ -207,11 +275,14 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
         GroupMode::App => ("APP", "PROJECTS"),
     };
 
-    let header_style = Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD);
+    let header_style = Style::default()
+        .fg(Color::Cyan)
+        .add_modifier(Modifier::BOLD);
     let selected_style = Style::default().add_modifier(Modifier::REVERSED);
 
     let arrow = |col: SortColumn| sort_arrow(app.sort_column, col, app.sort_desc);
-    let right = |s: String, style: Style| Cell::from(Line::styled(s, style).alignment(Alignment::Right));
+    let right =
+        |s: String, style: Style| Cell::from(Line::styled(s, style).alignment(Alignment::Right));
 
     let header_row = [
         format!("{}{}", name_header, arrow(SortColumn::Name)),
@@ -222,8 +293,13 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
         format!("FOOTPRINT{}", arrow(SortColumn::Footprint)),
     ];
     let header_cells = header_row.iter().enumerate().map(|(i, h)| {
-        if i == 2 { Cell::from(h.as_str()).style(header_style) }  // bridge column stays left-aligned
-        else { right(h.clone(), header_style) }
+        if i == 2 {
+            Cell::from(h.as_str()).style(header_style)
+        }
+        // bridge column stays left-aligned
+        else {
+            right(h.clone(), header_style)
+        }
     });
     let header = Row::new(header_cells).height(1).bottom_margin(1);
 
@@ -239,9 +315,13 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
         // Expanded parent is highlighted; collapsed parents are bold so the
         // hierarchy reads even before any child rows are shown.
         let name_style = if is_expanded {
-            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::White).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
         };
 
         // App mode keeps bridge()'s human formatting ("3 projects"); Project
@@ -255,14 +335,23 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
             Cell::from(format!("{}{}", prefix, group.name)).style(name_style),
             right(group.processes.len().to_string(), Style::default()),
             Cell::from(bridge_cell).style(Style::default().fg(Color::DarkGray)),
-            right(format_size(group.total_rss), Style::default().fg(Color::Green)),
-            right(deep::group_cell(group.deep, Metric::CompressedOrSwapped),
-                compressed_or_swapped_color(group.compressed_or_swapped())),
-            right(deep::group_cell(group.deep, Metric::Footprint), total_color(group.footprint())),
-        ]).height(1);
+            right(
+                format_size(group.total_rss),
+                Style::default().fg(Color::Green),
+            ),
+            right(
+                deep::group_cell(group.deep, Metric::CompressedOrSwapped),
+                compressed_or_swapped_color(group.compressed_or_swapped()),
+            ),
+            right(
+                deep::group_cell(group.deep, Metric::Footprint),
+                total_color(group.footprint()),
+            ),
+        ])
+        .height(1);
 
         rows.push(row);
-        row_map.push((group.name.clone(), None));  // group header row
+        row_map.push((group.name.clone(), None)); // group header row
 
         // If expanded, show child processes
         if is_expanded {
@@ -271,8 +360,7 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
                 let guide = if _pi + 1 == n { "└─ " } else { "├─ " };
                 // Reserve room for the pid suffix so long names clip, not the pid.
                 let pid_span = format!(" · {}", proc.pid);
-                let name_budget = name_width
-                    .saturating_sub(2 + guide.width() + pid_span.width());
+                let name_budget = name_width.saturating_sub(2 + guide.width() + pid_span.width());
                 let child_row = Row::new(vec![
                     // Name stays readable; only the tree guide and pid are dimmed.
                     Cell::from(Line::from(vec![
@@ -283,14 +371,21 @@ fn render_process_table(f: &mut Frame, app: &mut App, area: Rect) {
                         Span::styled(pid_span, Style::default().fg(Color::DarkGray)),
                     ])),
                     Cell::from(""),
-                    Cell::from(short_cmd(&proc.cmdline, bridge_width)).style(Style::default().fg(Color::DarkGray)),
+                    Cell::from(short_cmd(&proc.cmdline, bridge_width))
+                        .style(Style::default().fg(Color::DarkGray)),
                     right(format_size(proc.rss), Style::default().fg(Color::Green)),
-                    right(deep::process_cell(proc.deep, Metric::CompressedOrSwapped),
-                        compressed_or_swapped_color(proc.compressed_or_swapped())),
-                    right(deep::process_cell(proc.deep, Metric::Footprint), total_color(proc.footprint())),
-                ]).height(1);
+                    right(
+                        deep::process_cell(proc.deep, Metric::CompressedOrSwapped),
+                        compressed_or_swapped_color(proc.compressed_or_swapped()),
+                    ),
+                    right(
+                        deep::process_cell(proc.deep, Metric::Footprint),
+                        total_color(proc.footprint()),
+                    ),
+                ])
+                .height(1);
                 rows.push(child_row);
-                row_map.push((group.name.clone(), Some(proc.pid)));  // sub-process row
+                row_map.push((group.name.clone(), Some(proc.pid))); // sub-process row
             }
         }
     }
@@ -324,9 +419,13 @@ fn sort_arrow(active: SortColumn, col: SortColumn, desc: bool) -> &'static str {
 /// the selection gutter is allocated first (`Length(gutter) + Fill(0)`), then
 /// the shared `TABLE_WIDTHS` with `Flex::Start` and spacing 1 on what remains.
 fn table_columns(area: Rect, has_selection: bool) -> Vec<Rect> {
-    let inner_w = area.width.saturating_sub(2);  // block borders
+    let inner_w = area.width.saturating_sub(2); // block borders
     let [_gutter, columns] = Layout::horizontal([
-        Constraint::Length(if has_selection { HIGHLIGHT_SYMBOL.len() as u16 } else { 0 }),
+        Constraint::Length(if has_selection {
+            HIGHLIGHT_SYMBOL.len() as u16
+        } else {
+            0
+        }),
         Constraint::Fill(0),
     ])
     .areas(Rect::new(0, 0, inner_w, 1));
@@ -405,10 +504,10 @@ fn fit_bridge_tokens(tokens: &[(String, usize)], width: usize) -> String {
 
 fn compressed_or_swapped_color(bytes: Option<u64>) -> Style {
     let Some(bytes) = bytes else {
-        return Style::default().fg(Color::DarkGray);  // pending or unavailable
+        return Style::default().fg(Color::DarkGray); // pending or unavailable
     };
     if bytes == 0 {
-        Style::default().fg(Color::DarkGray)  // Zero is neutral.
+        Style::default().fg(Color::DarkGray) // Zero is neutral.
     } else if bytes > 1024 * 1024 * 1024 {
         Style::default().fg(Color::Red)
     } else if bytes > 512 * 1024 * 1024 {
@@ -422,51 +521,61 @@ fn compressed_or_swapped_color(bytes: Option<u64>) -> Style {
 /// < 500M → teal, 500M-1G → green, 1-2G → yellow, 2-4G → orange, > 4G → red
 fn total_color(bytes: Option<u64>) -> Style {
     let Some(bytes) = bytes else {
-        return Style::default().fg(Color::DarkGray);  // pending or unavailable
+        return Style::default().fg(Color::DarkGray); // pending or unavailable
     };
     let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
     if gb >= 4.0 {
-        Style::default().fg(Color::Rgb(220, 60, 60))      // red
+        Style::default().fg(Color::Rgb(220, 60, 60)) // red
     } else if gb >= 2.0 {
-        Style::default().fg(Color::Rgb(220, 140, 50))      // orange
+        Style::default().fg(Color::Rgb(220, 140, 50)) // orange
     } else if gb >= 1.0 {
-        Style::default().fg(Color::Rgb(220, 200, 60))      // yellow
+        Style::default().fg(Color::Rgb(220, 200, 60)) // yellow
     } else if gb >= 0.5 {
-        Style::default().fg(Color::Rgb(80, 190, 120))      // green
+        Style::default().fg(Color::Rgb(80, 190, 120)) // green
     } else {
-        Style::default().fg(Color::Rgb(70, 170, 200))      // teal
+        Style::default().fg(Color::Rgb(70, 170, 200)) // teal
     }
 }
 
 fn render_status(f: &mut Frame, app: &mut App, area: Rect) {
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(50),
-            Constraint::Percentage(50),
-        ])
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(area);
 
     // Controls
-    let keys = Style::default().fg(Color::Green).add_modifier(Modifier::BOLD);
+    let keys = Style::default()
+        .fg(Color::Green)
+        .add_modifier(Modifier::BOLD);
     let desc = Style::default().fg(Color::DarkGray);
 
     let controls = vec![
         Line::from(vec![
-            Span::styled("x", keys), Span::styled(" Expand/confirm  ", desc),
-            Span::styled("↑↓", keys), Span::styled(" Navigate  ", desc),
-            Span::styled("Enter", keys), Span::styled(" Expand  ", desc),
-            Span::styled("D", keys), Span::styled(" Detail", desc),
+            Span::styled("x", keys),
+            Span::styled(" Expand/confirm  ", desc),
+            Span::styled("↑↓", keys),
+            Span::styled(" Navigate  ", desc),
+            Span::styled("Enter", keys),
+            Span::styled(" Expand  ", desc),
+            Span::styled("D", keys),
+            Span::styled(" Detail", desc),
         ]),
         Line::from(vec![
-            Span::styled("Tab", keys), Span::styled(" App/Project  ", desc),
-            Span::styled("R", keys), Span::styled(" Refresh  ", desc),
+            Span::styled("Tab", keys),
+            Span::styled(" App/Project  ", desc),
+            Span::styled("R", keys),
+            Span::styled(" Refresh  ", desc),
             Span::styled("Sort: ", desc),
-            Span::styled("T", keys), Span::styled(" ", desc),
-            Span::styled("P", keys), Span::styled(" ", desc),
-            Span::styled("S", keys), Span::styled(" ", desc),
-            Span::styled("N", keys), Span::styled("  ", desc),
-            Span::styled("Q", keys), Span::styled(" Quit", desc),
+            Span::styled("T", keys),
+            Span::styled(" ", desc),
+            Span::styled("P", keys),
+            Span::styled(" ", desc),
+            Span::styled("S", keys),
+            Span::styled(" ", desc),
+            Span::styled("N", keys),
+            Span::styled("  ", desc),
+            Span::styled("Q", keys),
+            Span::styled(" Quit", desc),
         ]),
     ];
     f.render_widget(
@@ -483,21 +592,35 @@ fn render_status(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(status, chunks[1]);
     } else if let Some(progress) = app.deep_scan_progress {
         let (current, total) = (progress.done, progress.total);
-        let pct = if total > 0 { ((current as f64 / total as f64) * 100.0) as u16 } else { 0 };
+        let pct = if total > 0 {
+            ((current as f64 / total as f64) * 100.0) as u16
+        } else {
+            0
+        };
         let spinner = SPINNER[app.spinner_idx % SPINNER.len()];
         let what = match progress.phase {
             DeepPhase::Processes => "processes",
             DeepPhase::Groups => "groups",
         };
         let gauge = Gauge::default()
-            .block(Block::default().borders(Borders::ALL).title("Deep Analysis (footprint)"))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title("Deep Analysis (footprint)"),
+            )
             .gauge_style(Style::default().fg(Color::Cyan))
             .percent(pct.min(100))
-            .label(format!("{} Measuring {} {}/{} ({}%)", spinner, what, current, total, pct));
+            .label(format!(
+                "{} Measuring {} {}/{} ({}%)",
+                spinner, what, current, total, pct
+            ));
         f.render_widget(gauge, chunks[1]);
     } else if app.is_loading {
         let spinner = SPINNER[app.spinner_idx % SPINNER.len()];
-        let msg = app.status_message.clone().unwrap_or_else(|| "Scanning...".into());
+        let msg = app
+            .status_message
+            .clone()
+            .unwrap_or_else(|| "Scanning...".into());
         let p = Paragraph::new(format!("{} {}", spinner, msg))
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Status"));
@@ -526,9 +649,14 @@ fn render_termination_popup(f: &mut Frame, target: &TerminationTarget) {
         .title(" Send SIGKILL? ")
         .borders(Borders::ALL)
         .style(Style::default().bg(Color::Black));
-    let name = target.name.replace(|character: char| character.is_control(), "�");
+    let name = target
+        .name
+        .replace(|character: char| character.is_control(), "�");
     let lines = vec![
-        Line::from(truncate_ellipsis(&name, usize::from(width.saturating_sub(2)))),
+        Line::from(truncate_ellipsis(
+            &name,
+            usize::from(width.saturating_sub(2)),
+        )),
         Line::from(format!("PID {}", target.pid())),
         Line::from("y confirm  ·  n / Esc cancel"),
     ];
@@ -551,10 +679,10 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),   // header
-                Constraint::Length(5),   // command info
-                Constraint::Length(3),   // parent
-                Constraint::Min(0),      // memory
+                Constraint::Length(3), // header
+                Constraint::Length(5), // command info
+                Constraint::Length(3), // parent
+                Constraint::Min(0),    // memory
             ])
             .split(inner);
 
@@ -589,22 +717,32 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
             ]),
             Line::from(vec![
                 Span::styled("CWD:  ", Style::default().fg(Color::Cyan)),
-                Span::raw(if details.cwd.is_empty() { "(unknown)" } else { &details.cwd }),
+                Span::raw(if details.cwd.is_empty() {
+                    "(unknown)"
+                } else {
+                    &details.cwd
+                }),
             ]),
             Line::from(vec![
                 Span::styled("Exe:  ", Style::default().fg(Color::Cyan)),
                 Span::raw(&details.exe),
             ]),
         ];
-        f.render_widget(Paragraph::new(cmd_text).wrap(Wrap { trim: true }), chunks[1]);
+        f.render_widget(
+            Paragraph::new(cmd_text).wrap(Wrap { trim: true }),
+            chunks[1],
+        );
 
         // Parent process
         let parent_text = if let Some(ppid) = details.parent_pid {
             let pcmd = details.parent_cmd.as_deref().unwrap_or("(unknown)");
             vec![
-                Line::from(vec![
-                    Span::styled("── Parent ──", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-                ]),
+                Line::from(vec![Span::styled(
+                    "── Parent ──",
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                )]),
                 Line::from(vec![
                     Span::styled("PPID: ", Style::default().fg(Color::Yellow)),
                     Span::raw(ppid.to_string()),
@@ -614,7 +752,10 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
             ]
         } else {
             vec![
-                Line::from(Span::styled("── Parent ──", Style::default().fg(Color::DarkGray))),
+                Line::from(Span::styled(
+                    "── Parent ──",
+                    Style::default().fg(Color::DarkGray),
+                )),
                 Line::from("(no parent found)"),
             ]
         };
@@ -627,18 +768,29 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
             ProcessDeep::Measured(_) => deep::process_cell(details.deep, metric),
         };
         let mem_text = vec![
-            Line::from(Span::styled("── Memory (this process alone) ──", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))),
+            Line::from(Span::styled(
+                "── Memory (this process alone) ──",
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            )),
             Line::from(vec![
                 Span::raw("RSS (resident):        "),
                 Span::styled(format_size(details.rss), Style::default().fg(Color::Green)),
             ]),
             Line::from(vec![
                 Span::raw("Footprint:             "),
-                Span::styled(deep_value(Metric::Footprint), Style::default().fg(Color::Magenta)),
+                Span::styled(
+                    deep_value(Metric::Footprint),
+                    Style::default().fg(Color::Magenta),
+                ),
             ]),
             Line::from(vec![
                 Span::raw("Compressed or swapped: "),
-                Span::styled(deep_value(Metric::CompressedOrSwapped), Style::default().fg(Color::Red)),
+                Span::styled(
+                    deep_value(Metric::CompressedOrSwapped),
+                    Style::default().fg(Color::Red),
+                ),
             ]),
             Line::from(Span::styled(
                 "Footprint includes memory shared with other processes. A group row counts it once, \
@@ -646,11 +798,14 @@ fn render_detail_popup(f: &mut Frame, app: &mut App) {
                 Style::default().fg(Color::DarkGray),
             )),
         ];
-        f.render_widget(Paragraph::new(mem_text).wrap(Wrap { trim: true }), chunks[3]);
+        f.render_widget(
+            Paragraph::new(mem_text).wrap(Wrap { trim: true }),
+            chunks[3],
+        );
     } else {
         let spinner = SPINNER[app.spinner_idx % SPINNER.len()];
-        let p = Paragraph::new(format!("{} Fetching details...", spinner))
-            .alignment(Alignment::Center);
+        let p =
+            Paragraph::new(format!("{} Fetching details...", spinner)).alignment(Alignment::Center);
         f.render_widget(p, inner);
     }
 }
@@ -681,7 +836,7 @@ mod tests {
     use crate::deep::GroupDeep;
     use crate::group::GroupKind;
     use crate::scanner::ProcessMemory;
-    use ratatui::{backend::TestBackend, Terminal};
+    use ratatui::{Terminal, backend::TestBackend};
 
     // ─── fit_bridge_tokens ──────────────────────────────────────────
 
@@ -693,7 +848,10 @@ mod tests {
     fn bridge_fits_exactly_and_drops_whole_tokens() {
         let t = toks(&[("esbuild", 100), ("node", 100), ("workerd", 100)]);
         // 11+1+9+1+12 = 34 display cols — all three fit whole only at width ≥ 34
-        assert_eq!(fit_bridge_tokens(&t, 34), "esbuild:100 node:100 workerd:100");
+        assert_eq!(
+            fit_bridge_tokens(&t, 34),
+            "esbuild:100 node:100 workerd:100"
+        );
         assert_eq!(fit_bridge_tokens(&t, 30), "esbuild:100 node:100 +1");
         assert_eq!(fit_bridge_tokens(&t, 19), "esbuild:100 +2");
         assert_eq!(fit_bridge_tokens(&t, 11), "+3");
@@ -727,7 +885,10 @@ mod tests {
 
     #[test]
     fn cmd_strips_basename_keeps_flag() {
-        assert_eq!(short_cmd("/opt/homebrew/bin/vite --host", 40), "vite --host");
+        assert_eq!(
+            short_cmd("/opt/homebrew/bin/vite --host", 40),
+            "vite --host"
+        );
         assert_eq!(short_cmd("node server.js", 40), "node server.js");
     }
 
@@ -787,7 +948,10 @@ mod tests {
                 assert!(
                     line.contains(&expected),
                     "w={} sel={}: {:?} must contain {:?}",
-                    width, sel, line, expected
+                    width,
+                    sel,
+                    line,
+                    expected
                 );
                 // The fit must be tight: expected was computed for the real
                 // column, so the row must also still hold the RSS value.
@@ -830,7 +994,11 @@ mod tests {
         let header: String = (0..buf.area.width)
             .map(|x| buf[(x, 1)].symbol().to_string()) // y=1 is the header row
             .collect();
-        assert!(header.contains("FOOTPRINT ↓"), "default sort is footprint desc: {}", header);
+        assert!(
+            header.contains("FOOTPRINT ↓"),
+            "default sort is footprint desc: {}",
+            header
+        );
         assert!(header.contains("CMP/SWP"), "{}", header);
         assert!(header.contains("ΣRSS"), "group RSS is a sum: {}", header);
         assert!(!header.contains("PROJECT ↓"), "{}", header);
@@ -842,21 +1010,38 @@ mod tests {
         use crate::footprint::Memory;
         let mib = 1024 * 1024;
         let mut group = bridge_group();
-        group.processes[0].deep = ProcessDeep::Measured(Memory { footprint: 0, compressed_or_swapped: 0 });
+        group.processes[0].deep = ProcessDeep::Measured(Memory {
+            footprint: 0,
+            compressed_or_swapped: 0,
+        });
         group.processes[1].deep = ProcessDeep::Unavailable;
         group.processes[2].deep = ProcessDeep::Pending;
         group.deep = GroupDeep::Partial {
-            memory: Memory { footprint: 52 * mib, compressed_or_swapped: 28 * mib },
-            measured: 1, members: 3,
+            memory: Memory {
+                footprint: 52 * mib,
+                compressed_or_swapped: 28 * mib,
+            },
+            measured: 1,
+            members: 3,
         };
         let mut app = App::new();
         app.groups = vec![group];
         app.expanded_group = Some("~/demo".into());
         let mut terminal = Terminal::new(TestBackend::new(120, 24)).unwrap();
-        terminal.draw(|f| render_process_table(f, &mut app, f.area())).unwrap();
+        terminal
+            .draw(|f| render_process_table(f, &mut app, f.area()))
+            .unwrap();
         let buf = terminal.backend().buffer();
-        let line = |y| (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>();
-        assert!(line(3).contains("≥28.0M") && line(3).contains("≥52.0M"), "partial group: {}", line(3));
+        let line = |y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        };
+        assert!(
+            line(3).contains("≥28.0M") && line(3).contains("≥52.0M"),
+            "partial group: {}",
+            line(3)
+        );
         assert!(line(4).contains("0B"), "real zero: {}", line(4));
         assert!(line(5).contains("n/a"), "unavailable: {}", line(5));
         assert!(line(6).contains("…"), "pending: {}", line(6));
@@ -882,8 +1067,16 @@ mod tests {
             .map(|x| buf[(x, 4)].symbol().to_string())
             .collect();
         assert!(line.contains("56597"), "pid must survive: {}", line);
-        assert!(line.contains("…"), "name must be clipped, not the pid: {}", line);
-        assert!(!line.contains("(Renderer)"), "full name must be truncated: {}", line);
+        assert!(
+            line.contains("…"),
+            "name must be clipped, not the pid: {}",
+            line
+        );
+        assert!(
+            !line.contains("(Renderer)"),
+            "full name must be truncated: {}",
+            line
+        );
     }
 
     #[test]
@@ -907,11 +1100,18 @@ mod tests {
             .draw(|f| render_process_table(f, &mut app, f.area()))
             .unwrap();
         let offset = app.group_state.offset();
-        assert!(offset > 0, "long list must have scrolled, offset={}", offset);
+        assert!(
+            offset > 0,
+            "long list must have scrolled, offset={}",
+            offset
+        );
 
         app.table_area = area;
         app.click_table(3, 50); // first data row under the header
-        assert_eq!(app.selected_process().map(|(name, _)| name), Some(format!("~/g{offset}")));
+        assert_eq!(
+            app.selected_process().map(|(name, _)| name),
+            Some(format!("~/g{offset}"))
+        );
     }
 
     #[test]
@@ -922,7 +1122,8 @@ mod tests {
         // based selection must keep the highlight on bb and expansion on com.
         let mut com = bridge_group();
         com.name = "~/com".into();
-        com.processes.insert(0, ProcessMemory::new(1, "worker".into(), 10));
+        com.processes
+            .insert(0, ProcessMemory::new(1, "worker".into(), 10));
         let mut bb = bridge_group();
         bb.name = "~/bb".into();
         let mut app = App::new();
@@ -931,7 +1132,9 @@ mod tests {
         app.group_state.select(Some(0));
         let area = Rect::new(0, 0, 100, 24);
         let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
-        terminal.draw(|f| render_process_table(f, &mut app, f.area())).unwrap();
+        terminal
+            .draw(|f| render_process_table(f, &mut app, f.area()))
+            .unwrap();
 
         // Click bb's header: com = 1 header + 4 children → bb at data row 5.
         app.table_area = area;
@@ -940,10 +1143,20 @@ mod tests {
 
         // Refresh re-sorts: bb (bigger total) jumps above com.
         app.groups.reverse();
-        terminal.draw(|f| render_process_table(f, &mut app, f.area())).unwrap();
-        assert_eq!(app.group_state.selected(), Some(0), "highlight follows bb to its new row");
+        terminal
+            .draw(|f| render_process_table(f, &mut app, f.area()))
+            .unwrap();
+        assert_eq!(
+            app.group_state.selected(),
+            Some(0),
+            "highlight follows bb to its new row"
+        );
         assert_eq!(app.selected_process().map(|(n, _)| n), Some("~/bb".into()));
-        assert_eq!(app.expanded_group.as_deref(), Some("~/com"), "expansion follows com, not the position");
+        assert_eq!(
+            app.expanded_group.as_deref(),
+            Some("~/com"),
+            "expansion follows com, not the position"
+        );
     }
 
     #[test]
@@ -957,7 +1170,9 @@ mod tests {
         std::fs::write(a.join("package.json"), "{}").unwrap();
         std::fs::write(b.join("Makefile"), "").unwrap();
         // SAFETY (test): no other running test reads HOME's value.
-        unsafe { std::env::set_var("HOME", &tmp); }
+        unsafe {
+            std::env::set_var("HOME", &tmp);
+        }
 
         let proc_in = |pid: i32, dir: &std::path::Path| {
             let mut p = ProcessMemory::new(pid, "node".into(), 100);
@@ -967,7 +1182,10 @@ mod tests {
 
         for (procs, expected) in [
             (vec![proc_in(1, &a)], "~/projA".to_string()),
-            (vec![proc_in(1, &a), proc_in(2, &b)], "2 projects".to_string()),
+            (
+                vec![proc_in(1, &a), proc_in(2, &b)],
+                "2 projects".to_string(),
+            ),
         ] {
             let mut app = App::new();
             app.group_mode = GroupMode::App;
@@ -987,10 +1205,17 @@ mod tests {
             let line: String = (0..buf.area.width)
                 .map(|x| buf[(x, 3)].symbol().to_string())
                 .collect();
-            assert!(line.contains(&expected), "expected {:?} in {}", expected, line);
+            assert!(
+                line.contains(&expected),
+                "expected {:?} in {}",
+                expected,
+                line
+            );
         }
 
-        unsafe { std::env::set_var("HOME", &real_home); }
+        unsafe {
+            std::env::set_var("HOME", &real_home);
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

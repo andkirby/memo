@@ -13,7 +13,8 @@ mod termination_tests;
 use std::{
     collections::HashMap,
     fs::File,
-    io, io::Write,
+    io,
+    io::Write,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -21,7 +22,6 @@ use std::{
 
 use anyhow::Result;
 use app::{App, DeepPhase, DeepProgress, ProcessDetail, SortColumn};
-use deep::{GroupDeep, GroupKey, Metric, ProcessDeep};
 use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
 use crossterm::{
     event::{
@@ -31,14 +31,20 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
+use deep::{GroupDeep, GroupKey, Metric, ProcessDeep};
 use ratatui::{Terminal, backend::CrosstermBackend};
 use scanner::{ProcessMemory, format_size, get_system_memory};
 use sysinfo::{Pid, System};
 use termination::ProcessIdentity;
 
 #[derive(Parser, Debug)]
-#[command(name = "memo", about = "Quick memory usage analysis", version, disable_version_flag = true,
-    args_conflicts_with_subcommands = true)]
+#[command(
+    name = "memo",
+    about = "Quick memory usage analysis",
+    version,
+    disable_version_flag = true,
+    args_conflicts_with_subcommands = true
+)]
 struct Args {
     /// Print version
     #[arg(short = 'v', long, action = clap::ArgAction::Version)]
@@ -127,23 +133,31 @@ enum ScanEvent {
 
 fn main() -> Result<()> {
     let raw_args: Vec<_> = std::env::args_os().collect();
-    let json_requested = raw_args.iter().any(|arg| arg == "inspect")
-        && raw_args.iter().any(|arg| arg == "--json");
+    let json_requested =
+        raw_args.iter().any(|arg| arg == "inspect") && raw_args.iter().any(|arg| arg == "--json");
     let args = match Args::try_parse_from(&raw_args) {
         Ok(args) => args,
         Err(error) => {
             if json_requested && error.use_stderr() {
-                println!("{}", serde_json::json!({
-                    "version": inspect::REPORT_VERSION,
-                    "error": { "code": "bad_argument", "message": error.to_string() }
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "version": inspect::REPORT_VERSION,
+                        "error": { "code": "bad_argument", "message": error.to_string() }
+                    })
+                );
                 std::process::exit(2);
             }
             error.exit();
         }
     };
 
-    if let Some(Command::Inspect { json, project, limit }) = &args.command {
+    if let Some(Command::Inspect {
+        json,
+        project,
+        limit,
+    }) = &args.command
+    {
         let code = inspect::run(inspect::InspectArgs {
             json: *json,
             project: project.clone(),
@@ -158,7 +172,9 @@ fn main() -> Result<()> {
     } else {
         if let Ok(file) = File::create("/dev/null") {
             use std::os::unix::io::AsRawFd;
-            unsafe { libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO); }
+            unsafe {
+                libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
+            }
         }
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -190,8 +206,12 @@ fn run_cli(args: Args, sort: SortColumn) -> io::Result<()> {
         writeln!(out, "RSS-only process scan.")?;
         processes.retain(|p| p.rss > 0);
     } else {
-        writeln!(out, "Measuring {} processes with footprint: one call per process, \
-            then one per multi-process row...", processes.len())?;
+        writeln!(
+            out,
+            "Measuring {} processes with footprint: one call per process, \
+            then one per multi-process row...",
+            processes.len()
+        )?;
         out.flush()?;
         let mode = (!args.ps).then(|| args.group_mode());
         group_measurements = measure_cli(&mut processes, mode, &footprint::measure_set);
@@ -213,7 +233,10 @@ fn measure_cli(
         standalone.insert(pid, d);
     });
     for p in processes.iter_mut() {
-        p.deep = standalone.get(&p.pid).copied().unwrap_or(ProcessDeep::Unavailable);
+        p.deep = standalone
+            .get(&p.pid)
+            .copied()
+            .unwrap_or(ProcessDeep::Unavailable);
     }
     let mut groups = HashMap::new();
     if let Some(mode) = mode {
@@ -227,13 +250,28 @@ fn measure_cli(
 
 fn write_system_memory(out: &mut impl Write, sys_mem: &scanner::SystemMemory) -> io::Result<()> {
     writeln!(out, "━━━ System Memory ━━━")?;
-    writeln!(out, "RAM:    {} / {} ({:.1}%)",
-        format_size(sys_mem.used_bytes), format_size(sys_mem.total_bytes), sys_mem.used_pct())?;
-    writeln!(out, "Disk swap: {} / {} ({:.1}%)",
-        format_size(sys_mem.swap_used), format_size(sys_mem.swap_total), sys_mem.swap_pct())?;
-    writeln!(out, "  App: {}  Wired: {}  Compressed: {}  Cache: {}",
-        format_size(sys_mem.app_memory), format_size(sys_mem.wired),
-        format_size(sys_mem.compressed), format_size(sys_mem.cache))?;
+    writeln!(
+        out,
+        "RAM:    {} / {} ({:.1}%)",
+        format_size(sys_mem.used_bytes),
+        format_size(sys_mem.total_bytes),
+        sys_mem.used_pct()
+    )?;
+    writeln!(
+        out,
+        "Disk swap: {} / {} ({:.1}%)",
+        format_size(sys_mem.swap_used),
+        format_size(sys_mem.swap_total),
+        sys_mem.swap_pct()
+    )?;
+    writeln!(
+        out,
+        "  App: {}  Wired: {}  Compressed: {}  Cache: {}",
+        format_size(sys_mem.app_memory),
+        format_size(sys_mem.wired),
+        format_size(sys_mem.compressed),
+        format_size(sys_mem.cache)
+    )?;
     writeln!(out)?;
     Ok(())
 }
@@ -246,23 +284,51 @@ fn write_process_table(
     group_measurements: &HashMap<GroupKey, GroupDeep>,
 ) -> io::Result<()> {
     let descending = sort != SortColumn::Name;
-    let extra_columns = if args.quick { "" } else { " COMPRESSED OR SWAPPED FOOTPRINT" };
+    let extra_columns = if args.quick {
+        ""
+    } else {
+        " COMPRESSED OR SWAPPED FOOTPRINT"
+    };
     if args.ps {
-        processes.sort_by(|a, b| sort.compare_processes(a, b, descending).then_with(|| a.pid.cmp(&b.pid)));
-        writeln!(out, "{:<8} {:<35} {:<12}{}", "PID", "NAME", "RSS", extra_columns)?;
+        processes.sort_by(|a, b| {
+            sort.compare_processes(a, b, descending)
+                .then_with(|| a.pid.cmp(&b.pid))
+        });
+        writeln!(
+            out,
+            "{:<8} {:<35} {:<12}{}",
+            "PID", "NAME", "RSS", extra_columns
+        )?;
         writeln!(out, "{}", "─".repeat(if args.quick { 57 } else { 92 }))?;
         for p in &processes {
-            write!(out, "{:<8} {:<35} {:<12}", p.pid, truncate(&p.name, 35), format_size(p.rss))?;
+            write!(
+                out,
+                "{:<8} {:<35} {:<12}",
+                p.pid,
+                truncate(&p.name, 35),
+                format_size(p.rss)
+            )?;
             write_deep_scan_columns(out, args.quick, deep::GroupDeep::from_process(p.deep))?;
         }
         if !args.quick {
             writeln!(out)?;
             let (measured, unavailable) = coverage(&processes);
-            writeln!(out, "{} processes • footprint read {} • unavailable {}",
-                processes.len(), measured, unavailable)?;
-            writeln!(out, "COMPRESSED OR SWAPPED and FOOTPRINT measure each process alone; \
-                memory shared with other processes is included in each.")?;
-            writeln!(out, "n/a: footprint could not read the process (root processes need sudo).")?;
+            writeln!(
+                out,
+                "{} processes • footprint read {} • unavailable {}",
+                processes.len(),
+                measured,
+                unavailable
+            )?;
+            writeln!(
+                out,
+                "COMPRESSED OR SWAPPED and FOOTPRINT measure each process alone; \
+                memory shared with other processes is included in each."
+            )?;
+            writeln!(
+                out,
+                "n/a: footprint could not read the process (root processes need sudo)."
+            )?;
         }
     } else {
         let mode = args.group_mode();
@@ -277,13 +343,21 @@ fn write_process_table(
             group::GroupMode::App => ("APP", "apps"),
         };
 
-        writeln!(out, "{:<30} {:<7} {:<24} {:<12}{}",
-            noun, "PROCS", "BREAKDOWN", "RSS SUM", extra_columns)?;
+        writeln!(
+            out,
+            "{:<30} {:<7} {:<24} {:<12}{}",
+            noun, "PROCS", "BREAKDOWN", "RSS SUM", extra_columns
+        )?;
         writeln!(out, "{}", "─".repeat(if args.quick { 76 } else { 112 }))?;
         for g in &groups {
-            write!(out, "{:<30} {:<7} {:<24} {:<12}",
-                truncate(&g.name, 30), g.processes.len(), truncate(&g.bridge(mode), 24),
-                format_size(g.total_rss))?;
+            write!(
+                out,
+                "{:<30} {:<7} {:<24} {:<12}",
+                truncate(&g.name, 30),
+                g.processes.len(),
+                truncate(&g.bridge(mode), 24),
+                format_size(g.total_rss)
+            )?;
             write_deep_scan_columns(out, args.quick, g.deep)?;
         }
 
@@ -292,39 +366,72 @@ fn write_process_table(
         write!(
             out,
             "{} {} • {} processes • {} RSS sum",
-            groups.len(), noun_pl, total_procs, format_size(sum_rss),
+            groups.len(),
+            noun_pl,
+            total_procs,
+            format_size(sum_rss),
         )?;
         if !args.quick {
             let (measured, unavailable) = coverage(&processes);
-            write!(out, " • footprint read {} • unavailable {}", measured, unavailable)?;
-            let partial = groups.iter().filter(|g| matches!(g.deep, GroupDeep::Partial { .. })).count();
-            let missing = groups.iter().filter(|g| g.deep == GroupDeep::Unavailable).count();
+            write!(
+                out,
+                " • footprint read {} • unavailable {}",
+                measured, unavailable
+            )?;
+            let partial = groups
+                .iter()
+                .filter(|g| matches!(g.deep, GroupDeep::Partial { .. }))
+                .count();
+            let missing = groups
+                .iter()
+                .filter(|g| g.deep == GroupDeep::Unavailable)
+                .count();
             writeln!(out)?;
-            write!(out, "Rows: {} complete • {} lower bound (≥) • {} n/a",
-                groups.len() - partial - missing, partial, missing)?;
+            write!(
+                out,
+                "Rows: {} complete • {} lower bound (≥) • {} n/a",
+                groups.len() - partial - missing,
+                partial,
+                missing
+            )?;
         }
         writeln!(out)?;
-        writeln!(out, "RSS SUM adds member RSS, so pages shared by members count once per process.")?;
+        writeln!(
+            out,
+            "RSS SUM adds member RSS, so pages shared by members count once per process."
+        )?;
         if !args.quick {
-            writeln!(out, "COMPRESSED OR SWAPPED and FOOTPRINT: one footprint call over all of a row's \
-                processes; memory shared inside the row counts once.")?;
-            writeln!(out, "≥: lower bound, that call could not read some processes in the row. \
-                n/a: it read none. \"footprint read\" counts processes measured alone.")?;
+            writeln!(
+                out,
+                "COMPRESSED OR SWAPPED and FOOTPRINT: one footprint call over all of a row's \
+                processes; memory shared inside the row counts once."
+            )?;
+            writeln!(
+                out,
+                "≥: lower bound, that call could not read some processes in the row. \
+                n/a: it read none. \"footprint read\" counts processes measured alone."
+            )?;
         }
     }
     Ok(())
 }
 
 fn coverage(processes: &[ProcessMemory]) -> (usize, usize) {
-    let measured = processes.iter().filter(|p| p.deep.memory().is_some()).count();
+    let measured = processes
+        .iter()
+        .filter(|p| p.deep.memory().is_some())
+        .count();
     (measured, processes.len() - measured)
 }
 
 fn write_deep_scan_columns(out: &mut impl Write, quick: bool, deep: GroupDeep) -> io::Result<()> {
     if !quick {
-        write!(out, " {:<21} {:<12}",
+        write!(
+            out,
+            " {:<21} {:<12}",
             deep::group_cell(deep, Metric::CompressedOrSwapped),
-            deep::group_cell(deep, Metric::Footprint))?;
+            deep::group_cell(deep, Metric::Footprint)
+        )?;
     }
     writeln!(out)
 }
@@ -349,16 +456,24 @@ fn run_tui() -> Result<()> {
     loop {
         terminal.draw(|f| ui::ui(f, &mut app))?;
 
-        let timeout = tick_rate.checked_sub(last_tick.elapsed()).unwrap_or(Duration::ZERO);
+        let timeout = tick_rate
+            .checked_sub(last_tick.elapsed())
+            .unwrap_or(Duration::ZERO);
 
-        if crossterm::event::poll(timeout)? && let Ok(ev) = event::read() {
+        if crossterm::event::poll(timeout)?
+            && let Ok(ev) = event::read()
+        {
             match ev {
                 Event::Mouse(mouse) if app.pending_termination.is_none() => match mouse.kind {
                     MouseEventKind::ScrollUp => {
-                        if !app.detail_view_open { app.scroll_table(true); }
+                        if !app.detail_view_open {
+                            app.scroll_table(true);
+                        }
                     }
                     MouseEventKind::ScrollDown => {
-                        if !app.detail_view_open { app.scroll_table(false); }
+                        if !app.detail_view_open {
+                            app.scroll_table(false);
+                        }
                     }
                     MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
                         // The detail popup is modal: a click outside dismisses it
@@ -379,7 +494,9 @@ fn run_tui() -> Result<()> {
                         }
                     }
                     MouseEventKind::Down(crossterm::event::MouseButton::Right) => {
-                        if !app.detail_view_open { app.toggle_expand(); }
+                        if !app.detail_view_open {
+                            app.toggle_expand();
+                        }
                     }
                     _ => {}
                 },
@@ -423,14 +540,31 @@ fn run_tui() -> Result<()> {
                             KeyCode::Char('r') => {
                                 // One scan at a time: footprint calls are CPU-heavy.
                                 if !app.is_loading && app.deep_settled {
-                                    let (scan_id, mode, tx_scan) = (app.start_scan(), app.group_mode, tx.clone());
+                                    let (scan_id, mode, tx_scan) =
+                                        (app.start_scan(), app.group_mode, tx.clone());
                                     thread::spawn(move || perform_scan(tx_scan, scan_id, mode));
                                 }
                             }
-                            KeyCode::Char('t') => { app.sort_column = SortColumn::Footprint; app.sort_desc = true; app.sort_groups(); }
-                            KeyCode::Char('p') => { app.sort_column = SortColumn::Physical; app.sort_desc = true; app.sort_groups(); }
-                            KeyCode::Char('s') => { app.sort_column = SortColumn::CompressedOrSwapped; app.sort_desc = true; app.sort_groups(); }
-                            KeyCode::Char('n') => { app.sort_column = SortColumn::Name; app.sort_desc = false; app.sort_groups(); }
+                            KeyCode::Char('t') => {
+                                app.sort_column = SortColumn::Footprint;
+                                app.sort_desc = true;
+                                app.sort_groups();
+                            }
+                            KeyCode::Char('p') => {
+                                app.sort_column = SortColumn::Physical;
+                                app.sort_desc = true;
+                                app.sort_groups();
+                            }
+                            KeyCode::Char('s') => {
+                                app.sort_column = SortColumn::CompressedOrSwapped;
+                                app.sort_desc = true;
+                                app.sort_groups();
+                            }
+                            KeyCode::Char('n') => {
+                                app.sort_column = SortColumn::Name;
+                                app.sort_desc = false;
+                                app.sort_groups();
+                            }
                             KeyCode::Tab => app.cycle_group(),
                             _ => {}
                         }
@@ -453,7 +587,10 @@ fn run_tui() -> Result<()> {
                 ScanEvent::Processes(id, procs) if id == current => {
                     app.set_processes(procs);
                     app.is_loading = false;
-                    app.status_message = Some(format!("Quick scan done — {} procs", app.all_processes.len()));
+                    app.status_message = Some(format!(
+                        "Quick scan done — {} procs",
+                        app.all_processes.len()
+                    ));
                 }
                 ScanEvent::Progress(id, progress) if id == current => {
                     app.deep_scan_progress = Some(progress);
@@ -478,17 +615,26 @@ fn run_tui() -> Result<()> {
                     let (measured, unavailable) = app.deep_coverage();
                     app.status_message = Some(format!(
                         "Ready — {} processes, footprint read {}, unavailable {}",
-                        app.all_processes.len(), measured, unavailable));
+                        app.all_processes.len(),
+                        measured,
+                        unavailable
+                    ));
                 }
                 _ => {} // from an older scan
             }
         }
 
-        if app.should_quit { break; }
+        if app.should_quit {
+            break;
+        }
     }
 
     disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
+    execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        DisableMouseCapture
+    )?;
     terminal.show_cursor()?;
     Ok(())
 }
@@ -524,7 +670,9 @@ fn show_detail(app: &App, tx: &mpsc::Sender<ScanEvent>) {
         } else {
             app.groups.get(gi).and_then(|g| g.processes.first())
         }
-    } else { None };
+    } else {
+        None
+    };
 
     if let Some(proc) = target.cloned() {
         // Memory values come from the scan.
@@ -547,19 +695,44 @@ fn fetch_detail_meta(proc: ProcessMemory) -> ProcessDetail {
 
     let (mut cmd, mut exe, mut cwd, status, start_time, cpu_usage) =
         if let Some(p) = sys.process(sys_pid) {
-            let cmd: Vec<String> = p.cmd().iter().map(|s| s.to_string_lossy().to_string()).collect();
-            let exe = p.exe().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
-            let cwd = p.cwd().map(|c| c.to_string_lossy().to_string()).unwrap_or_default();
-            (cmd, exe, cwd, p.status().to_string(), p.start_time(), p.cpu_usage())
+            let cmd: Vec<String> = p
+                .cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_string())
+                .collect();
+            let exe = p
+                .exe()
+                .map(|e| e.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let cwd = p
+                .cwd()
+                .map(|c| c.to_string_lossy().to_string())
+                .unwrap_or_default();
+            (
+                cmd,
+                exe,
+                cwd,
+                p.status().to_string(),
+                p.start_time(),
+                p.cpu_usage(),
+            )
         } else {
-            (vec![], String::new(), String::new(), "Unknown".into(), 0, 0.0)
+            (
+                vec![],
+                String::new(),
+                String::new(),
+                "Unknown".into(),
+                0,
+                0.0,
+            )
         };
 
     // ps fallback for cmdline
     if cmd.is_empty() || cmd.iter().all(|s| s.is_empty()) {
         cmd = std::process::Command::new("ps")
             .args(["-p", &pid.to_string(), "-o", "args="])
-            .output().ok()
+            .output()
+            .ok()
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .map(|s| s.trim().split_whitespace().map(|w| w.to_string()).collect())
             .unwrap_or_default();
@@ -569,24 +742,29 @@ fn fetch_detail_meta(proc: ProcessMemory) -> ProcessDetail {
     if cwd.is_empty() {
         cwd = std::process::Command::new("lsof")
             .args(["-p", &pid.to_string(), "-Fn"])
-            .output().ok()
+            .output()
+            .ok()
             .and_then(|o| String::from_utf8(o.stdout).ok())
-            .and_then(|out| out.lines()
-                .find(|l| l.starts_with("n/") && !l.contains("(deleted)"))
-                .map(|l| l[1..].to_string()))
+            .and_then(|out| {
+                out.lines()
+                    .find(|l| l.starts_with("n/") && !l.contains("(deleted)"))
+                    .map(|l| l[1..].to_string())
+            })
             .unwrap_or_default();
     }
 
     // Parent
     let (parent_pid, parent_cmd) = std::process::Command::new("ps")
         .args(["-p", &pid.to_string(), "-o", "ppid="])
-        .output().ok()
+        .output()
+        .ok()
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .and_then(|s| s.trim().parse::<i32>().ok())
         .map(|ppid| {
             let pcmd = std::process::Command::new("ps")
                 .args(["-p", &ppid.to_string(), "-o", "args="])
-                .output().ok()
+                .output()
+                .ok()
                 .and_then(|o| String::from_utf8(o.stdout).ok())
                 .map(|s| s.trim().to_string());
             (Some(ppid), pcmd)
@@ -596,10 +774,16 @@ fn fetch_detail_meta(proc: ProcessMemory) -> ProcessDetail {
     ProcessDetail {
         pid,
         name: proc.name,
-        cmd, exe, cwd, status, start_time, cpu_usage,
+        cmd,
+        exe,
+        cwd,
+        status,
+        start_time,
+        cpu_usage,
         rss: proc.rss,
         deep: proc.deep,
-        parent_pid, parent_cmd,
+        parent_pid,
+        parent_cmd,
     }
 }
 
@@ -617,21 +801,34 @@ fn perform_scan(tx: mpsc::Sender<ScanEvent>, scan_id: u64, mode: group::GroupMod
     // 3. Each process alone, streamed in batches.
     let pids: Vec<i32> = processes.iter().map(|p| p.pid).collect();
     let progress = |phase, done, total| DeepProgress { phase, done, total };
-    let _ = tx.send(ScanEvent::Progress(scan_id, progress(DeepPhase::Processes, 0, pids.len())));
+    let _ = tx.send(ScanEvent::Progress(
+        scan_id,
+        progress(DeepPhase::Processes, 0, pids.len()),
+    ));
     let mut standalone = HashMap::new();
     let mut batch = Vec::new();
     let mut last_sent = Instant::now();
-    deep::measure_processes(&pids, deep::process_jobs(), &footprint::measure_set, |pid, d| {
-        standalone.insert(pid, d);
-        batch.push((pid, d));
-        if batch.len() >= 64 || last_sent.elapsed() >= Duration::from_millis(250)
-            || standalone.len() == pids.len()
-        {
-            let done = progress(DeepPhase::Processes, standalone.len(), pids.len());
-            let _ = tx.send(ScanEvent::ProcessDeep(scan_id, std::mem::take(&mut batch), done));
-            last_sent = Instant::now();
-        }
-    });
+    deep::measure_processes(
+        &pids,
+        deep::process_jobs(),
+        &footprint::measure_set,
+        |pid, d| {
+            standalone.insert(pid, d);
+            batch.push((pid, d));
+            if batch.len() >= 64
+                || last_sent.elapsed() >= Duration::from_millis(250)
+                || standalone.len() == pids.len()
+            {
+                let done = progress(DeepPhase::Processes, standalone.len(), pids.len());
+                let _ = tx.send(ScanEvent::ProcessDeep(
+                    scan_id,
+                    std::mem::take(&mut batch),
+                    done,
+                ));
+                last_sent = Instant::now();
+            }
+        },
+    );
 
     // 4. One call per multi-process group: the visible mode first, then the
     //    other so Tab needs no new scan.
@@ -640,13 +837,25 @@ fn perform_scan(tx: mpsc::Sender<ScanEvent>, scan_id: u64, mode: group::GroupMod
         group::GroupMode::Project => group::GroupMode::App,
     };
     let keys = group::multi_process_keys(&processes, &[mode, other]);
-    let _ = tx.send(ScanEvent::Progress(scan_id, progress(DeepPhase::Groups, 0, keys.len())));
+    let _ = tx.send(ScanEvent::Progress(
+        scan_id,
+        progress(DeepPhase::Groups, 0, keys.len()),
+    ));
     let mut done = 0;
-    deep::measure_groups(&keys, deep::GROUP_JOBS, &footprint::measure_set, |key, d| {
-        done += 1;
-        let _ = tx.send(ScanEvent::GroupDeep(scan_id, key.clone(), d,
-            progress(DeepPhase::Groups, done, keys.len())));
-    });
+    deep::measure_groups(
+        &keys,
+        deep::GROUP_JOBS,
+        &footprint::measure_set,
+        |key, d| {
+            done += 1;
+            let _ = tx.send(ScanEvent::GroupDeep(
+                scan_id,
+                key.clone(),
+                d,
+                progress(DeepPhase::Groups, done, keys.len()),
+            ));
+        },
+    );
 
     let _ = tx.send(ScanEvent::Done(scan_id));
 }
@@ -666,32 +875,48 @@ fn collect_processes(record_termination_identities: bool) -> Vec<ProcessMemory> 
     sys.refresh_all();
     let cwd_map = scanner::bulk_cwd_map();
 
-    sys.processes().iter().map(|(pid, proc)| {
-        let pid_i = pid.as_u32() as i32;
-        let mut p = ProcessMemory::new(
-            pid_i,
-            proc.name().to_string_lossy().to_string(),
-            proc.memory(),
-        );
-        p.cmdline = proc.cmd().iter().map(|s| s.to_string_lossy().to_string()).collect::<Vec<_>>().join(" ");
-        p.cwd = proc.cwd().map(|c| c.to_string_lossy().to_string())
-            .unwrap_or_else(|| cwd_map.get(&pid_i).cloned().unwrap_or_default());
-        p.threads = 1; // sysinfo 0.33 doesn't expose threads
-        p.termination_identity = identities.get(&pid_i).copied()
-            .filter(|identity| termination::process_identity(pid_i) == Some(*identity));
-        p
-    }).collect()
+    sys.processes()
+        .iter()
+        .map(|(pid, proc)| {
+            let pid_i = pid.as_u32() as i32;
+            let mut p = ProcessMemory::new(
+                pid_i,
+                proc.name().to_string_lossy().to_string(),
+                proc.memory(),
+            );
+            p.cmdline = proc
+                .cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+                .join(" ");
+            p.cwd = proc
+                .cwd()
+                .map(|c| c.to_string_lossy().to_string())
+                .unwrap_or_else(|| cwd_map.get(&pid_i).cloned().unwrap_or_default());
+            p.threads = 1; // sysinfo 0.33 doesn't expose threads
+            p.termination_identity = identities
+                .get(&pid_i)
+                .copied()
+                .filter(|identity| termination::process_identity(pid_i) == Some(*identity));
+            p
+        })
+        .collect()
 }
 
 fn truncate(s: &str, max: usize) -> String {
-    if s.len() > max { format!("{}…", &s[..max - 1]) } else { s.to_string() }
+    if s.len() > max {
+        format!("{}…", &s[..max - 1])
+    } else {
+        s.to_string()
+    }
 }
 
 #[cfg(test)]
 mod cli_tests {
     use super::{
-        Args, GroupDeep, ProcessDeep, ProcessMemory, footprint, group, measure_cli, scanner::SystemMemory,
-        write_process_table, write_system_memory,
+        Args, GroupDeep, ProcessDeep, ProcessMemory, footprint, group, measure_cli,
+        scanner::SystemMemory, write_process_table, write_system_memory,
     };
     use clap::{Parser, error::ErrorKind};
     use std::collections::HashMap;
@@ -699,20 +924,37 @@ mod cli_tests {
     const MIB: u64 = 1024 * 1024;
 
     fn measured(footprint: u64, compressed_or_swapped: u64) -> ProcessDeep {
-        ProcessDeep::Measured(footprint::Memory { footprint, compressed_or_swapped })
+        ProcessDeep::Measured(footprint::Memory {
+            footprint,
+            compressed_or_swapped,
+        })
     }
 
-    fn report(flags: &[&str], processes: Vec<ProcessMemory>, groups: &HashMap<Vec<i32>, GroupDeep>) -> String {
+    fn report(
+        flags: &[&str],
+        processes: Vec<ProcessMemory>,
+        groups: &HashMap<Vec<i32>, GroupDeep>,
+    ) -> String {
         let args = Args::try_parse_from(["memo"].iter().chain(flags)).unwrap();
         let mut out = Vec::new();
-        write_process_table(&mut out, &args, args.sort_column().unwrap(), processes, groups).unwrap();
+        write_process_table(
+            &mut out,
+            &args,
+            args.sort_column().unwrap(),
+            processes,
+            groups,
+        )
+        .unwrap();
         String::from_utf8(out).unwrap()
     }
 
     fn row<'a>(report: &'a str, name: &str) -> Vec<&'a str> {
-        report.lines().find(|line| line.starts_with(name) || line.contains(&format!(" {name} ")))
+        report
+            .lines()
+            .find(|line| line.starts_with(name) || line.contains(&format!(" {name} ")))
             .unwrap_or_else(|| panic!("no row {name} in {report}"))
-            .split_whitespace().collect()
+            .split_whitespace()
+            .collect()
     }
 
     #[test]
@@ -746,7 +988,10 @@ mod cli_tests {
                     + &report(&flags, vec![process.clone()], &HashMap::new());
                 assert!(text.contains(&format!("Disk swap: {disk_label} / 1.0G")));
                 assert!(text.contains("COMPRESSED OR SWAPPED FOOTPRINT"), "{text}");
-                assert!(row(&text, "memo-fixture").ends_with(&["8.0M", "3.0M", "11.0M"]), "{text}");
+                assert!(
+                    row(&text, "memo-fixture").ends_with(&["8.0M", "3.0M", "11.0M"]),
+                    "{text}"
+                );
                 assert!(!text.contains("unaccounted"));
                 assert!(!text.contains("(system:"));
             }
@@ -768,33 +1013,77 @@ mod cli_tests {
         helper.deep = ProcessDeep::Unavailable;
         let mut slack = ProcessMemory::new(4, "Slack".into(), 9 * MIB);
         slack.deep = measured(20 * MIB, 0);
-        let processes = vec![opera(1, "Opera"), opera(2, "Opera Helper (Renderer)"), daemon, slack, helper];
+        let processes = vec![
+            opera(1, "Opera"),
+            opera(2, "Opera Helper (Renderer)"),
+            daemon,
+            slack,
+            helper,
+        ];
         let groups = HashMap::from([
-            (vec![1, 2], GroupDeep::Measured(footprint::Memory {
-                footprint: 52 * MIB, compressed_or_swapped: 28 * MIB })),
-            (vec![4, 5], GroupDeep::Partial {
-                memory: footprint::Memory { footprint: 20 * MIB, compressed_or_swapped: 0 },
-                measured: 1, members: 2 }),
+            (
+                vec![1, 2],
+                GroupDeep::Measured(footprint::Memory {
+                    footprint: 52 * MIB,
+                    compressed_or_swapped: 28 * MIB,
+                }),
+            ),
+            (
+                vec![4, 5],
+                GroupDeep::Partial {
+                    memory: footprint::Memory {
+                        footprint: 20 * MIB,
+                        compressed_or_swapped: 0,
+                    },
+                    measured: 1,
+                    members: 2,
+                },
+            ),
         ]);
 
         let text = report(&["--cli"], processes.clone(), &groups);
-        assert!(row(&text, "Opera").ends_with(&["60.0M", "28.0M", "52.0M"]), "{text}");
-        assert!(row(&text, "Slack").ends_with(&["11.0M", "≥0B", "≥20.0M"]), "partial: {text}");
-        assert!(row(&text, "rootd").ends_with(&["5.0M", "n/a", "n/a"]), "unavailable, not zero: {text}");
-        let names: Vec<_> = text.lines().filter_map(|l| l.split_whitespace().next())
-            .filter(|n| ["Opera", "Slack", "rootd"].contains(n)).collect();
-        assert_eq!(names, ["Opera", "Slack", "rootd"], "footprint order, unreadable last");
+        assert!(
+            row(&text, "Opera").ends_with(&["60.0M", "28.0M", "52.0M"]),
+            "{text}"
+        );
+        assert!(
+            row(&text, "Slack").ends_with(&["11.0M", "≥0B", "≥20.0M"]),
+            "partial: {text}"
+        );
+        assert!(
+            row(&text, "rootd").ends_with(&["5.0M", "n/a", "n/a"]),
+            "unavailable, not zero: {text}"
+        );
+        let names: Vec<_> = text
+            .lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .filter(|n| ["Opera", "Slack", "rootd"].contains(n))
+            .collect();
+        assert_eq!(
+            names,
+            ["Opera", "Slack", "rootd"],
+            "footprint order, unreadable last"
+        );
         assert!(text.contains("RSS SUM"), "{text}");
         assert!(text.contains("footprint read 3 • unavailable 2"), "{text}");
 
         // A multi-process row whose measurement is missing is not shown as a sum.
         let text = report(&["--cli"], processes.clone(), &HashMap::new());
-        assert!(row(&text, "Opera").ends_with(&["60.0M", "n/a", "n/a"]), "{text}");
+        assert!(
+            row(&text, "Opera").ends_with(&["60.0M", "n/a", "n/a"]),
+            "{text}"
+        );
 
         // Ungrouped rows show each process alone.
         let text = report(&["--ps"], processes, &groups);
-        assert!(row(&text, "Opera").ends_with(&["30.0M", "24.0M", "42.0M"]), "{text}");
-        assert!(row(&text, "rootd").ends_with(&["5.0M", "n/a", "n/a"]), "{text}");
+        assert!(
+            row(&text, "Opera").ends_with(&["30.0M", "24.0M", "42.0M"]),
+            "{text}"
+        );
+        assert!(
+            row(&text, "rootd").ends_with(&["5.0M", "n/a", "n/a"]),
+            "{text}"
+        );
     }
 
     #[test]
@@ -812,19 +1101,30 @@ mod cli_tests {
             let calls = std::sync::Mutex::new(Vec::new());
             let measure = |pids: &[i32]| -> anyhow::Result<footprint::SetMeasurement> {
                 calls.lock().unwrap().push(pids.to_vec());
-                let read: Vec<i32> = pids.iter().copied()
-                    .filter(|p| *p != 3 || (pids.len() > 1 && group_reads_3)).collect();
+                let read: Vec<i32> = pids
+                    .iter()
+                    .copied()
+                    .filter(|p| *p != 3 || (pids.len() > 1 && group_reads_3))
+                    .collect();
                 if read.is_empty() {
                     anyhow::bail!("footprint exited 66");
                 }
                 let n = read.len() as u64;
-                Ok(footprint::SetMeasurement { pids: read, memory: footprint::Memory {
-                    footprint: (10 * n + 32) * MIB, compressed_or_swapped: 4 * n * MIB } })
+                Ok(footprint::SetMeasurement {
+                    pids: read,
+                    memory: footprint::Memory {
+                        footprint: (10 * n + 32) * MIB,
+                        compressed_or_swapped: 4 * n * MIB,
+                    },
+                })
             };
             let mut processes = procs();
             let groups = measure_cli(&mut processes, Some(group::GroupMode::App), &measure);
             let calls = calls.into_inner().unwrap();
-            assert!(calls.contains(&vec![1, 2, 3]), "the group call holds every member: {calls:?}");
+            assert!(
+                calls.contains(&vec![1, 2, 3]),
+                "the group call holds every member: {calls:?}"
+            );
             (processes, groups)
         };
 
@@ -834,17 +1134,29 @@ mod cli_tests {
         assert_eq!(processes[2].deep, ProcessDeep::Unavailable);
         let text = report(&["--cli"], processes.clone(), &groups);
         assert!(row(&text, "Opera").starts_with(&["Opera", "3"]), "{text}");
-        assert!(row(&text, "Opera").ends_with(&["60.0M", "≥8.0M", "≥52.0M"]), "{text}");
-        assert!(text.contains("Rows: 0 complete • 1 lower bound (≥) • 0 n/a"), "{text}");
+        assert!(
+            row(&text, "Opera").ends_with(&["60.0M", "≥8.0M", "≥52.0M"]),
+            "{text}"
+        );
+        assert!(
+            text.contains("Rows: 0 complete • 1 lower bound (≥) • 0 n/a"),
+            "{text}"
+        );
         let ps = report(&["--ps"], processes, &groups);
         assert!(row(&ps, "3").ends_with(&["0B", "n/a", "n/a"]), "{ps}");
 
         // Unavailable alone, read in the group call: the row is complete.
         let (processes, groups) = run(true);
         let text = report(&["--cli"], processes, &groups);
-        assert!(row(&text, "Opera").ends_with(&["60.0M", "12.0M", "62.0M"]), "{text}");
+        assert!(
+            row(&text, "Opera").ends_with(&["60.0M", "12.0M", "62.0M"]),
+            "{text}"
+        );
         assert!(text.contains("footprint read 2 • unavailable 1"), "{text}");
-        assert!(text.contains("Rows: 1 complete • 0 lower bound (≥) • 0 n/a"), "{text}");
+        assert!(
+            text.contains("Rows: 1 complete • 0 lower bound (≥) • 0 n/a"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -905,15 +1217,25 @@ mod cli_tests {
                 (&["--quick", "--sort", "name"], name, "RSS SUM"),
             ] {
                 let args = Args::try_parse_from(
-                    ["memo", "--cli", "--group", group].into_iter().chain(flags.iter().copied()),
-                ).unwrap();
+                    ["memo", "--cli", "--group", group]
+                        .into_iter()
+                        .chain(flags.iter().copied()),
+                )
+                .unwrap();
                 let mut out = Vec::new();
-                write_process_table(&mut out, &args, args.sort_column().unwrap(), processes.clone(), &HashMap::new())
-                    .unwrap();
+                write_process_table(
+                    &mut out,
+                    &args,
+                    args.sort_column().unwrap(),
+                    processes.clone(),
+                    &HashMap::new(),
+                )
+                .unwrap();
                 let report = String::from_utf8(out).unwrap();
                 let columns = report.lines().next().unwrap();
                 assert!(columns.trim_end().ends_with(header), "{columns}");
-                let names: Vec<_> = report.lines()
+                let names: Vec<_> = report
+                    .lines()
                     .filter_map(|line| line.strip_prefix(&prefix))
                     .filter(|line| line.starts_with("memo-"))
                     .map(|line| line.split_whitespace().next().unwrap())
@@ -936,7 +1258,10 @@ mod cli_tests {
         for flag in ["--version", "-v"] {
             let result = Args::try_parse_from(["memo", flag]).unwrap_err();
             assert_eq!(result.kind(), ErrorKind::DisplayVersion);
-            assert_eq!(result.to_string(), format!("memo {}\n", env!("CARGO_PKG_VERSION")));
+            assert_eq!(
+                result.to_string(),
+                format!("memo {}\n", env!("CARGO_PKG_VERSION"))
+            );
         }
     }
 
