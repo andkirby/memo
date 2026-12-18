@@ -53,7 +53,11 @@ fn main() -> Result<()> {
 
     if args.cli || args.ps {
         let sort = args.sort_column().unwrap_or_else(|error| error.exit());
-        cli::run(args, sort)?;
+        match cli::run(args, sort) {
+            // `memo --cli | head` closes stdout early; that is not an error.
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+            result => result?,
+        }
     } else {
         if let Ok(file) = File::create("/dev/null") {
             use std::os::unix::io::AsRawFd;
