@@ -36,7 +36,8 @@ const HOME_EXCLUDES: &[&str] = &[
 /// in its cmdline). Pure apart from marker existence checks.
 #[derive(Debug, Clone)]
 pub struct ProjectResolver {
-    home: String,
+    /// `$HOME` without trailing `/`; None when unset, relative or `/`.
+    home: Option<String>,
     /// Home-relative internals, made absolute.
     excluded: Vec<String>,
     /// OS system prefixes (`/usr`, `/proc`, …); never projects outside home.
@@ -45,12 +46,15 @@ pub struct ProjectResolver {
 
 impl ProjectResolver {
     pub fn new(home: &str, system: &[&str]) -> Self {
+        let home = Some(home.trim_end_matches('/'))
+            .filter(|h| h.starts_with('/'))
+            .map(str::to_string);
         Self {
-            home: home.to_string(),
-            excluded: HOME_EXCLUDES
+            excluded: home
                 .iter()
-                .map(|suffix| format!("{home}{suffix}"))
+                .flat_map(|home| HOME_EXCLUDES.iter().map(move |s| format!("{home}{s}")))
                 .collect(),
+            home,
             system: system.iter().map(|p| p.to_string()).collect(),
         }
     }
@@ -61,10 +65,7 @@ impl ProjectResolver {
     }
 
     fn under_home(&self, path: &str) -> bool {
-        path == self.home
-            || path
-                .strip_prefix(&self.home)
-                .is_some_and(|rest| rest.starts_with('/'))
+        self.home.as_deref().is_some_and(|home| within(path, home))
     }
 
     fn excluded(&self, path: &str) -> bool {
@@ -84,7 +85,11 @@ impl ProjectResolver {
         if dir.is_empty() || !dir.starts_with('/') || self.excluded(dir) {
             return None;
         }
-        let ceiling = self.under_home(dir).then(|| Path::new(&self.home));
+        let ceiling = self
+            .home
+            .as_deref()
+            .filter(|_| self.under_home(dir))
+            .map(Path::new);
         let mut d = PathBuf::from(dir);
         loop {
             d.parent()?; // `/` is never a project
@@ -111,10 +116,13 @@ impl ProjectResolver {
 
     /// Display form: `~/x` under home, the absolute path elsewhere.
     pub fn shorten(&self, path: &str) -> String {
-        if path == self.home {
+        let Some(home) = self.home.as_deref() else {
+            return path.to_string();
+        };
+        if path == home {
             return "~".into();
         }
-        if let Some(rest) = path.strip_prefix(&format!("{}/", self.home)) {
+        if let Some(rest) = path.strip_prefix(&format!("{home}/")) {
             return format!("~/{}", rest);
         }
         path.to_string()
@@ -215,6 +223,32 @@ mod tests {
             Some(format!("{home}/notes")),
             "home under an excluded prefix still has projects"
         );
+    }
+
+    #[test]
+    fn missing_home_means_no_home() {
+        let elsewhere = fake_home("no-home");
+        fs::create_dir_all(format!("{elsewhere}/proj/src")).unwrap();
+        fs::write(format!("{elsewhere}/proj/Makefile"), "").unwrap();
+        let proj = format!("{elsewhere}/proj");
+        let parent = std::path::Path::new(&elsewhere).parent().unwrap();
+        for home in ["", "relative/home", "/"] {
+            let r = ProjectResolver::new(home, &[]);
+            assert_eq!(
+                r.root(&format!("{proj}/src"), ""),
+                Some(proj.clone()),
+                "{home:?}"
+            );
+            assert_eq!(r.shorten(&proj), proj, "nothing shortens to ~ ({home:?})");
+            let r = ProjectResolver::new(home, &[parent.to_str().unwrap()]);
+            assert_eq!(
+                r.root(&format!("{proj}/src"), ""),
+                None,
+                "exclusions hold ({home:?})"
+            );
+        }
+        let r = ProjectResolver::new("/Users/test/", &[]);
+        assert_eq!(r.shorten("/Users/test/proj"), "~/proj", "trailing slash");
     }
 
     #[test]
