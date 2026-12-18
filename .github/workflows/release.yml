@@ -49,7 +49,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - runner: ubuntu-latest
+          - runner: ubuntu-24.04
             asset: memo-linux-x86_64
           - runner: ubuntu-24.04-arm
             asset: memo-linux-arm64

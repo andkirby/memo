@@ -71,10 +71,13 @@ xattr -cr /usr/local/bin/memo && codesign --force -s - /usr/local/bin/memo
 
 Requires macOS with Xcode command line tools (`footprint` and `lsof` must be available).
 
-On Linux no extra step is needed. Memo reads `/proc` and needs kernel 5.3 or
-later for force-quit (`pidfd_open`); everything else works on older kernels.
-The Linux binaries are built on Ubuntu 24.04 and need glibc 2.39 or later;
-build from source on older distributions.
+On Linux no extra step is needed. Memo reads `/proc`. The deep scan reads
+`Pss` and `SwapPss` from `/proc/<pid>/smaps_rollup` (kernel 4.14 or later);
+where that file is missing or unreadable, for example for another user's
+processes, the process shows `n/a`. Force-quit needs kernel 5.3 or later
+(`pidfd_open`) and reports itself unsupported on older kernels.
+The Linux binaries are built on Ubuntu 24.04 and need a glibc at least as new
+as that release ships; build from source on older distributions.
 
 ## Usage
 
