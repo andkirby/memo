@@ -76,8 +76,8 @@ On Linux no extra step is needed. Memo reads `/proc`. The deep scan reads
 where that file is missing or unreadable, for example for another user's
 processes, the process shows `n/a`. Force-quit needs kernel 5.3 or later
 (`pidfd_open`) and reports itself unsupported on older kernels.
-The Linux binaries are built on Ubuntu 24.04 and need a glibc at least as new
-as that release ships; build from source on older distributions.
+The Linux binaries are static (musl), so they need no particular glibc and
+run on older distributions too.
 
 ## Usage
 
@@ -333,7 +333,7 @@ with other processes.
 ## Known limitations
 
 - **macOS and Linux only** — no Windows or BSD support. macOS depends on `footprint`, `vm_stat`, `sysctl`, and `lsof`; Linux on `/proc`.
-- **Build targets: `aarch64-apple-darwin` (Apple Silicon), `x86_64-apple-darwin` (Intel), and Linux x86_64 and arm64.** No universal binary — grab the one matching your OS and CPU.
+- **Build targets: `aarch64-apple-darwin` (Apple Silicon), `x86_64-apple-darwin` (Intel), and Linux x86_64 and arm64 (`*-unknown-linux-musl`, static).** No universal binary — grab the one matching your OS and CPU.
 - **Tested on macOS Sonoma (14) only.** Expected to run on macOS 11 Big Sur and later (the arm64 slice requires Apple Silicon, i.e. 11+ anyway). The Intel slice is **cross-compiled in CI and not run-tested on Intel hardware** — it should work, but treat it as best-effort.
 - **Intel is end-of-life.** macOS 26 Tahoe (Sept 2025) is the last release supporting Intel Macs; its successor (Golden Gate, fall 2026) is Apple-Silicon-only. The `memo-macos-x86_64` build targets that shrinking tail.
 - **Compressed memory gap** — Activity Monitor shows more compressed memory than our `vm_stat` reading. This is because AM uses private `host_statistics64()` API.

@@ -13,8 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   PSS+SWAP and SWAPPED (SWAP in the TUI). A group row adds up its processes'
   PSS. System memory comes from `/proc/meminfo`. Force-quit uses a pidfd
   bound to the process start time (Linux 5.3 or later).
-- Release binaries `memo-linux-x86_64` and `memo-linux-arm64`. CI runs on
-  macOS and Linux.
+- Static (musl) release binaries `memo-linux-x86_64` and `memo-linux-arm64`.
+  CI runs on macOS and Linux.
 
 ### Changed
 

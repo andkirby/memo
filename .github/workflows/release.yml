@@ -46,31 +46,42 @@ jobs:
           path: dist/*
 
   build-linux:
+    # Static musl binaries, so they run on any distribution's glibc or none.
     strategy:
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
             asset: memo-linux-x86_64
           - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
             asset: memo-linux-arm64
     runs-on: ${{ matrix.runner }}
 
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Strip and stage binary
+      - name: Strip, check and stage binary
         run: |
+          bin=target/${{ matrix.target }}/release/memo
+          strip "$bin"
+          file "$bin" | grep -q 'static' || { file "$bin"; exit 1; }
+          "$bin" --version
           mkdir -p dist
-          strip target/release/memo
-          cp target/release/memo dist/${{ matrix.asset }}
+          cp "$bin" dist/${{ matrix.asset }}
 
       - uses: actions/upload-artifact@v4
         with:
