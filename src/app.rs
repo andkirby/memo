@@ -543,7 +543,7 @@ impl App {
     /// Clicks inside the popup are swallowed (it has no interactive widgets).
     /// Other mouse events are gated on `detail_view_open` by the caller.
     pub fn dismiss_popup_if_outside(&mut self, row: u16, col: u16) {
-        let outside = self.popup_area.map_or(true, |r| {
+        let outside = self.popup_area.is_none_or(|r| {
             col < r.x || col >= r.x + r.width || row < r.y || row >= r.y + r.height
         });
         if outside {

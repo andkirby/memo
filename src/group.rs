@@ -1,7 +1,7 @@
 use crate::deep::{GroupDeep, GroupKey, group_key};
 use crate::scanner::ProcessMemory;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 // ─── Grouping mode (see ADR 0001) ──────────────────────────────────────────
 
@@ -299,7 +299,7 @@ fn find_marker_up_in(dir: &str, home: &str) -> Option<String> {
         if !d.pop() {
             break;
         }
-        if d == PathBuf::from(home) {
+        if d == Path::new(home) {
             // Check home itself once, then stop — never walk above $HOME.
             for m in MARKERS {
                 if d.join(m).exists() {
@@ -320,10 +320,10 @@ fn project_root_in(cwd: &str, cmdline: &str, home: &str) -> Option<String> {
     }
     let home_prefix = format!("{}/", home);
     for tok in cmdline.split_whitespace() {
-        if tok.starts_with(&home_prefix) {
-            if let Some(r) = find_marker_up_in(tok, home) {
-                return Some(r);
-            }
+        if tok.starts_with(&home_prefix)
+            && let Some(r) = find_marker_up_in(tok, home)
+        {
+            return Some(r);
         }
     }
     None

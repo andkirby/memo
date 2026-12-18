@@ -693,7 +693,7 @@ fn fetch_detail_meta(proc: ProcessMemory) -> ProcessDetail {
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let sys_pid = Pid::from(pid as usize);
 
-    let (mut cmd, mut exe, mut cwd, status, start_time, cpu_usage) =
+    let (mut cmd, exe, mut cwd, status, start_time, cpu_usage) =
         if let Some(p) = sys.process(sys_pid) {
             let cmd: Vec<String> = p
                 .cmd()
@@ -734,7 +734,7 @@ fn fetch_detail_meta(proc: ProcessMemory) -> ProcessDetail {
             .output()
             .ok()
             .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.trim().split_whitespace().map(|w| w.to_string()).collect())
+            .map(|s| s.split_whitespace().map(|w| w.to_string()).collect())
             .unwrap_or_default();
     }
 
@@ -974,7 +974,6 @@ mod cli_tests {
                 let system = SystemMemory {
                     total_bytes: 1024 * MIB,
                     used_bytes: 600 * MIB,
-                    free_bytes: 424 * MIB,
                     swap_total: 1024 * MIB,
                     swap_used,
                     compressed: 3 * MIB,

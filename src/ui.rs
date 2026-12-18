@@ -902,7 +902,7 @@ mod tests {
     // ─── Rendered column width (TestBackend, amendment 2) ──────────
 
     fn bridge_group() -> crate::group::AppGroup {
-        let mut p = |pid: i32, name: &str, rss: u64| {
+        let p = |pid: i32, name: &str, rss: u64| {
             let mut x = ProcessMemory::new(pid, name.to_string(), rss);
             x.cmdline = format!("{} serve", name);
             x

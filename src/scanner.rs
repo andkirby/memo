@@ -119,7 +119,6 @@ pub fn bulk_cwd_map() -> HashMap<i32, String> {
 pub struct SystemMemory {
     pub total_bytes: u64,
     pub used_bytes: u64,
-    pub free_bytes: u64,
     pub swap_total: u64,
     pub swap_used: u64,
     pub compressed: u64, // Pages occupied by compressor × page_size (physical)
@@ -167,7 +166,6 @@ pub fn get_system_memory() -> SystemMemory {
     SystemMemory {
         total_bytes: total,
         used_bytes: used,
-        free_bytes: free,
         swap_total: swap.total,
         swap_used: swap.used,
         compressed,
