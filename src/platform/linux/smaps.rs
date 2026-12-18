@@ -118,4 +118,86 @@ Locked:                0 kB
         assert_eq!(set.pids, vec![me]);
         assert!(measure_set(&[0]).is_err());
     }
+
+    /// Real kernel: two child processes share one 64 MiB shared mapping.
+    /// PSS charges each child half of it, so the sum carries it once. The
+    /// parent unmaps it, so only the children hold it.
+    #[test]
+    fn real_pss_splits_a_shared_mapping_between_its_mappers() {
+        const SHARED: usize = 64 * 1024 * 1024;
+        const MIB: u64 = 1024 * 1024;
+        unsafe {
+            let region = libc::mmap(
+                std::ptr::null_mut(),
+                SHARED,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            );
+            assert_ne!(region, libc::MAP_FAILED);
+            let (mut ready, mut release) = ([0; 2], [0; 2]);
+            assert_eq!(libc::pipe(ready.as_mut_ptr()), 0);
+            assert_eq!(libc::pipe(release.as_mut_ptr()), 0);
+            let page = libc::sysconf(libc::_SC_PAGESIZE) as usize;
+            let mut children = Vec::new();
+            for writer in [true, false] {
+                let pid = libc::fork();
+                assert!(pid >= 0);
+                if pid == 0 {
+                    // Child: async-signal-safe calls only. The alarm bounds a
+                    // stuck run; closing inherited ends lets the parent's
+                    // close (or exit) release the child.
+                    libc::alarm(60);
+                    libc::close(release[1]);
+                    libc::close(ready[0]);
+                    let bytes = region as *mut u8;
+                    let mut sum = 0u8;
+                    for offset in (0..SHARED).step_by(page) {
+                        if writer {
+                            *bytes.add(offset) = (offset / page) as u8 | 1;
+                        } else {
+                            sum = sum.wrapping_add(std::ptr::read_volatile(bytes.add(offset)));
+                        }
+                    }
+                    let token = [sum];
+                    libc::write(ready[1], token.as_ptr().cast(), 1);
+                    libc::read(release[0], [0u8].as_mut_ptr().cast(), 1);
+                    libc::_exit(0);
+                }
+                // The reader starts after the writer has dirtied every page.
+                libc::read(ready[0], [0u8].as_mut_ptr().cast(), 1);
+                children.push(pid);
+            }
+            libc::munmap(region, SHARED);
+
+            let alone: Vec<Memory> = children
+                .iter()
+                .map(|pid| read_process(*pid).expect("own child is readable"))
+                .collect();
+            let both = measure_set(&children).expect("both children");
+
+            libc::close(release[1]);
+            for pid in &children {
+                libc::waitpid(*pid, std::ptr::null_mut(), 0);
+            }
+
+            assert_eq!(both.pids, crate::model::group_key(children.iter().copied()));
+            let half = SHARED as u64 / 2;
+            for m in &alone {
+                // Each child also holds a share of pages it inherited from
+                // this test process; allow for that, not for the whole region.
+                assert!(
+                    m.total >= half - 2 * MIB && m.total < half + 16 * MIB,
+                    "each child carries half the region: {alone:?}"
+                );
+            }
+            assert!(
+                both.memory.total >= SHARED as u64 - 4 * MIB
+                    && both.memory.total < SHARED as u64 + 32 * MIB,
+                "the pair carries the region once: {:?}",
+                both.memory
+            );
+        }
+    }
 }

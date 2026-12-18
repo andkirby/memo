@@ -122,3 +122,30 @@ impl ProcessSource for Processes {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_apps_match_names_and_exe_basenames() {
+        let app = |name: &str, exe: &str| PLATFORM.apps.canonical(name, exe, "");
+        assert_eq!(
+            app("Isolated Web Co", "/usr/lib/firefox/firefox-bin"),
+            "Firefox"
+        );
+        assert_eq!(
+            app("forkserver", "/snap/firefox/1/usr/lib/firefox/firefox"),
+            "Firefox"
+        );
+        assert_eq!(app("chrome", "/opt/google/chrome/chrome"), "Google Chrome");
+        assert_eq!(app("code", "/usr/share/code/code"), "VS Code");
+        assert_eq!(app("slack", "/usr/lib/slack/slack"), "Slack");
+        assert_eq!(
+            app("telegram-deskto", "/usr/bin/telegram-desktop"),
+            "Telegram"
+        );
+        assert_eq!(app("uvicorn", "/usr/bin/python3.12"), "uvicorn");
+        assert_eq!(app("cinnamon", "/usr/bin/cinnamon"), "cinnamon");
+    }
+}

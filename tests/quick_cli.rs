@@ -1,9 +1,11 @@
-#![cfg(target_os = "macos")]
-
 use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 
+/// On macOS the full scan must reach a sentinel `footprint` on PATH and the
+/// quick scan must not. Linux reads /proc instead; the output contract and
+/// sort rejection are the same.
 #[test]
-fn quick_cli_skips_footprint_and_rejects_unavailable_sorts() {
+fn quick_cli_skips_the_deep_scan_and_rejects_unavailable_sorts() {
+    let deep_uses_footprint = cfg!(target_os = "macos");
     let fixture = env::temp_dir().join(format!("memo-quick-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&fixture).unwrap();
     let marker = fixture.join("footprint-called");
@@ -32,11 +34,15 @@ fn quick_cli_skips_footprint_and_rejects_unavailable_sorts() {
     let full = run(&["--cli"]);
     std::hint::black_box(&resident);
     assert!(full.status.success(), "{full:?}");
-    assert!(
-        marker.is_file(),
-        "the full scan must reach the footprint sentinel"
-    );
-    fs::remove_file(&marker).unwrap();
+    if deep_uses_footprint {
+        assert!(
+            marker.is_file(),
+            "the full scan must reach the footprint sentinel"
+        );
+        fs::remove_file(&marker).unwrap();
+    } else {
+        assert!(!marker.exists(), "Linux never runs footprint");
+    }
 
     for flags in [
         &["--cli", "--quick"][..],

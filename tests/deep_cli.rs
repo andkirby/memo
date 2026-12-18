@@ -1,11 +1,14 @@
-#![cfg(target_os = "macos")]
+//! End-to-end deep scans. macOS runs against a fake `footprint` on PATH that
+//! applies the shared-memory model Apple documents: a PID set's footprint
+//! counts a shared region once, so a group is less than the sum of its
+//! members. Linux runs against the real /proc: a group is the sum of its
+//! members' PSS.
 
-//! End-to-end deep scan against a fake `footprint` on PATH. The fake applies
-//! the shared-memory model Apple documents: a PID set's footprint counts a
-//! shared region once, so a group is less than the sum of its members.
+use std::{env, process::Command, time::Duration};
+#[cfg(target_os = "macos")]
+use std::{fs, os::unix::fs::PermissionsExt};
 
-use std::{env, fs, os::unix::fs::PermissionsExt, process::Command, time::Duration};
-
+#[cfg(target_os = "macos")]
 const MIB: u64 = 1024 * 1024;
 
 // One PID alone: 42 MiB (24 MiB compressed or swapped). A set of n PIDs:
@@ -13,6 +16,7 @@ const MIB: u64 = 1024 * 1024;
 // Like Apple's tool, unreadable PIDs are left out of the output with exit 0,
 // and a call that reads nothing exits 66. MEMO_FAKE_HIDDEN is never readable;
 // MEMO_FAKE_ALONE_FAILS fails only when measured alone.
+#[cfg(target_os = "macos")]
 const FAKE_FOOTPRINT: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$MEMO_FOOTPRINT_LOG"
 out=""; requested=0; n=0; pids=""; alone=""
@@ -33,6 +37,7 @@ printf '{"unit":"byte","bytes per unit":1,"errors":[],"warnings":[],"total footp
   "$fp" "$fp" "$sw" "${pids%,}" > "$out"
 "#;
 
+#[cfg(target_os = "macos")]
 fn size(bytes: u64) -> String {
     format!("{:.1}M", bytes as f64 / MIB as f64)
 }
@@ -40,28 +45,18 @@ fn size(bytes: u64) -> String {
 /// Child processes share this test binary's name, so App mode groups them
 /// with the test process itself.
 #[test]
-#[ignore = "fixture process started by grouped_scan_measures_each_row_as_one_pid_set"]
+#[ignore = "fixture process started by the deep scan tests"]
 fn fixture_sleeper() {
     if env::var_os("MEMO_FIXTURE_SLEEP").is_some() {
         std::thread::sleep(Duration::from_secs(120));
     }
 }
 
-#[test]
-fn grouped_scan_measures_each_row_as_one_pid_set() {
-    let fixture = env::temp_dir().join(format!("memo-deep-{}", uuid::Uuid::new_v4()));
-    fs::create_dir(&fixture).unwrap();
-    let footprint = fixture.join("footprint");
-    fs::write(&footprint, FAKE_FOOTPRINT).unwrap();
-    fs::set_permissions(&footprint, fs::Permissions::from_mode(0o700)).unwrap();
-    let log = fixture.join("calls.log");
-    let path = env::join_paths(
-        std::iter::once(fixture.clone()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
-    )
-    .unwrap();
-
+/// Start two sleeping copies of this test binary. They share its name, so
+/// App mode groups them with the test process itself.
+fn spawn_fixtures() -> Vec<std::process::Child> {
     let me = env::current_exe().unwrap();
-    let mut children: Vec<_> = (0..2)
+    let children = (0..2)
         .map(|_| {
             Command::new(&me)
                 .args([
@@ -77,10 +72,43 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
         })
         .collect();
     std::thread::sleep(Duration::from_millis(300));
+    children
+}
+
+/// The report row whose name is this test binary (possibly clipped with …).
+fn our_row(report: &str) -> Vec<String> {
+    let me = env::current_exe().unwrap();
+    let name = me.file_name().unwrap().to_string_lossy().to_string();
+    report
+        .lines()
+        .find(|line| {
+            let first = line.split_whitespace().next().unwrap_or("");
+            first.len() >= 8 && name.starts_with(first.trim_end_matches('…'))
+        })
+        .unwrap_or_else(|| panic!("no row for {name}:\n{report}"))
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn grouped_scan_measures_each_row_as_one_pid_set() {
+    let fixture = env::temp_dir().join(format!("memo-deep-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&fixture).unwrap();
+    let footprint = fixture.join("footprint");
+    fs::write(&footprint, FAKE_FOOTPRINT).unwrap();
+    fs::set_permissions(&footprint, fs::Permissions::from_mode(0o700)).unwrap();
+    let log = fixture.join("calls.log");
+    let path = env::join_paths(
+        std::iter::once(fixture.clone()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+
+    let mut children = spawn_fixtures();
     let ours: Vec<i32> = std::iter::once(std::process::id() as i32)
         .chain(children.iter().map(|c| c.id() as i32))
         .collect();
-    let name = me.file_name().unwrap().to_string_lossy().to_string();
 
     let run = |args: &[&str], fake_env: &[(&str, String)]| {
         let _ = fs::remove_file(&log);
@@ -96,18 +124,6 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
             String::from_utf8(output.stdout).unwrap(),
             fs::read_to_string(&log).unwrap(),
         )
-    };
-    let our_row = |report: &str| -> Vec<String> {
-        report
-            .lines()
-            .find(|line| {
-                let first = line.split_whitespace().next().unwrap_or("");
-                first.len() >= 8 && name.starts_with(first.trim_end_matches('…'))
-            })
-            .unwrap_or_else(|| panic!("no row for {name}:\n{report}"))
-            .split_whitespace()
-            .map(str::to_string)
-            .collect()
     };
     let group_calls = |calls: &str| -> Vec<Vec<i32>> {
         calls
@@ -247,4 +263,95 @@ fn grouped_scan_measures_each_row_as_one_pid_set() {
         );
     }
     fs::remove_dir_all(fixture).unwrap();
+}
+
+/// `n.nM`-style cell → bytes.
+#[cfg(target_os = "linux")]
+fn bytes(cell: &str) -> f64 {
+    let (number, unit) = cell.split_at(cell.len() - 1);
+    let scale = match unit {
+        "G" => 1024.0 * 1024.0 * 1024.0,
+        "M" => 1024.0 * 1024.0,
+        "K" => 1024.0,
+        _ => return cell.trim_end_matches('B').parse().unwrap(),
+    };
+    number.parse::<f64>().unwrap() * scale
+}
+
+/// Linux: rows are processes, not threads; a group row is the sum of its
+/// members' Pss + SwapPss.
+#[cfg(target_os = "linux")]
+#[test]
+fn grouped_scan_adds_member_pss_and_lists_no_threads() {
+    // This harness runs tests on threads, so the test process has several.
+    let (stop, parked) = std::sync::mpsc::channel::<()>();
+    let worker = std::thread::spawn(move || parked.recv());
+    let threads: Vec<String> = std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|tid| *tid != std::process::id().to_string())
+        .collect();
+    assert!(!threads.is_empty());
+
+    let mut children = spawn_fixtures();
+    let ours: Vec<String> = std::iter::once(std::process::id())
+        .chain(children.iter().map(|c| c.id()))
+        .map(|pid| pid.to_string())
+        .collect();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_memo"))
+            .args(args)
+            .output()
+            .expect("run memo");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let grouped = run(&["--cli", "--group", "app"]);
+    let ps = run(&["--cli", "--ps"]);
+    for child in &mut children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    drop(stop);
+    let _ = worker.join().unwrap();
+
+    assert!(
+        grouped.contains("SWAPPED               PSS+SWAP"),
+        "{grouped}"
+    );
+    assert!(grouped.contains("PSS read"), "{grouped}");
+    assert!(!grouped.contains("FOOTPRINT"), "{grouped}");
+    assert!(grouped.contains("Swap: "), "{grouped}");
+    let row = our_row(&grouped);
+    assert_eq!(row[1], "3", "test process and two children: {row:?}");
+    assert!(
+        !row.iter().any(|c| c == "n/a" || c.starts_with('≥')),
+        "{row:?}"
+    );
+
+    let ps_rows: Vec<Vec<&str>> = ps
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .filter(|cols| {
+            cols.first()
+                .is_some_and(|pid| ours.contains(&pid.to_string()))
+        })
+        .collect();
+    assert_eq!(ps_rows.len(), 3, "each process once:\n{ps}");
+    for tid in &threads {
+        assert!(
+            !ps.lines()
+                .any(|l| l.split_whitespace().next() == Some(tid.as_str())),
+            "thread {tid} listed as a process:\n{ps}"
+        );
+    }
+
+    // The group is the sum of its members (separate runs, so allow drift).
+    let total = |cols: &[&str]| bytes(cols[cols.len() - 1]);
+    let sum: f64 = ps_rows.iter().map(|cols| total(cols)).sum();
+    let group = bytes(&row[row.len() - 1]);
+    assert!(
+        (group - sum).abs() <= sum * 0.25,
+        "group {group} vs member sum {sum}:\n{grouped}\n{ps}"
+    );
 }
