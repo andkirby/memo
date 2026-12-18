@@ -40,10 +40,57 @@ jobs:
           cp target/aarch64-apple-darwin/release/memo dist/memo-macos-arm64
           cp target/x86_64-apple-darwin/release/memo   dist/memo-macos-x86_64
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memo-macos
+          path: dist/*
+
+  build-linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            asset: memo-linux-x86_64
+          - runner: ubuntu-24.04-arm
+            asset: memo-linux-arm64
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Strip and stage binary
+        run: |
+          mkdir -p dist
+          strip target/release/memo
+          cp target/release/memo dist/${{ matrix.asset }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/*
+
+  release:
+    needs: [build-macos, build-linux]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Generate checksums
         run: |
           cd dist
-          shasum -a 256 * > checksums.txt
+          sha256sum * > checksums.txt
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
