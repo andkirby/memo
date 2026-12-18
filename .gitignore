@@ -21,3 +21,6 @@
 
 # logs
 *.log
+
+# local research notes
+/research/
