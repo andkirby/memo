@@ -1,0 +1,15 @@
+# Git hooks via lefthook: https://lefthook.dev/configuration/
+# Install once per clone with `lefthook install`.
+
+pre-commit:
+  jobs:
+    - name: fmt
+      glob: "*.rs"
+      run: cargo fmt --check
+
+pre-push:
+  jobs:
+    - name: clippy
+      run: cargo clippy --all-targets --locked -- -D warnings
+    - name: test
+      run: cargo test --locked
