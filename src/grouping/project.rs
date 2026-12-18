@@ -1,4 +1,7 @@
 //! Project resolution: cwd → nearest project marker (see ADR 0001).
+//!
+//! Under `$HOME` the walk stops at home. Projects outside home (`/prj/x`,
+//! `/Volumes/dev/x`) resolve too, unless under an OS system prefix.
 
 use std::path::{Path, PathBuf};
 
@@ -73,54 +76,37 @@ impl ProjectResolver {
         !self.under_home(path) && self.system.iter().any(|prefix| within(path, prefix))
     }
 
-    /// Walk up from `dir` to the nearest project marker. Only considers paths
-    /// under home; excludes editor/CLI internals. None if no marker found.
+    /// Walk up from `dir` to the nearest project marker. Under home the walk
+    /// stops at home (checked once); elsewhere it stops below `/`, which is
+    /// never a project. Excluded paths are never projects. None if no marker
+    /// is found.
     pub fn find_marker_up(&self, dir: &str) -> Option<String> {
-        let home = self.home.as_str();
-        if dir.is_empty() || !dir.starts_with('/') {
+        if dir.is_empty() || !dir.starts_with('/') || self.excluded(dir) {
             return None;
         }
-        if self.excluded(dir) {
-            return None;
-        }
-        if !self.under_home(dir) {
-            return None;
-        }
-
+        let ceiling = self.under_home(dir).then(|| Path::new(&self.home));
         let mut d = PathBuf::from(dir);
         loop {
+            d.parent()?; // `/` is never a project
             if has_marker(&d) {
                 return Some(d.to_string_lossy().to_string());
             }
-            if !d.pop() {
-                break;
-            }
-            if d == Path::new(home) {
-                // Check home itself once, then stop — never walk above $HOME.
-                if has_marker(&d) {
-                    return Some(d.to_string_lossy().to_string());
-                }
-                break;
+            if Some(d.as_path()) == ceiling || !d.pop() {
+                return None;
             }
         }
-        None
     }
 
-    /// Resolve a project root: prefer cwd, fall back to the first home-relative
-    /// path in cmdline. None if the process isn't under a project.
+    /// Resolve a project root: prefer cwd, fall back to the first absolute
+    /// path in cmdline that resolves. None if the process isn't under a project.
     pub fn root(&self, cwd: &str, cmdline: &str) -> Option<String> {
         if let Some(r) = self.find_marker_up(cwd) {
             return Some(r);
         }
-        let home_prefix = format!("{}/", self.home);
-        for tok in cmdline.split_whitespace() {
-            if tok.starts_with(&home_prefix)
-                && let Some(r) = self.find_marker_up(tok)
-            {
-                return Some(r);
-            }
-        }
-        None
+        cmdline
+            .split_whitespace()
+            .filter(|tok| tok.starts_with('/'))
+            .find_map(|tok| self.find_marker_up(tok))
     }
 
     /// Display form: `~/x` under home, the absolute path elsewhere.
@@ -135,8 +121,12 @@ impl ProjectResolver {
     }
 }
 
-/// Component-wise prefix: `/usr/x` is within `/usr`, `/usrx` is not.
+/// Component-wise prefix: `/usr/x` is within `/usr`, `/usrx` is not. A
+/// prefix ending in `*` matches as plain text (`/tmp/.mount_*`).
 fn within(path: &str, prefix: &str) -> bool {
+    if let Some(raw) = prefix.strip_suffix('*') {
+        return path.starts_with(raw);
+    }
     path.strip_prefix(prefix)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
@@ -178,6 +168,52 @@ mod tests {
                 .find_marker_up(&zed)
                 .is_none(),
             "editor internal paths must not become projects"
+        );
+    }
+
+    #[test]
+    fn projects_outside_home_resolve_and_system_prefixes_do_not() {
+        let home = fake_home("outside-home");
+        let elsewhere = fake_home("outside-elsewhere");
+        fs::create_dir_all(format!("{elsewhere}/proj/src")).unwrap();
+        fs::write(format!("{elsewhere}/proj/Cargo.toml"), "").unwrap();
+        let r = ProjectResolver::new(&home, &[]);
+        let proj = format!("{elsewhere}/proj");
+        assert_eq!(r.root(&format!("{proj}/src"), ""), Some(proj.clone()));
+        assert_eq!(r.shorten(&proj), proj, "outside home stays absolute");
+        assert_eq!(
+            r.root("/", &format!("/usr/bin/tool {proj}/src/main.rs")),
+            Some(proj.clone()),
+            "absolute cmdline paths resolve outside home too"
+        );
+
+        // The same tree under an excluded system prefix is not a project.
+        let parent = std::path::Path::new(&elsewhere).parent().unwrap();
+        let r = ProjectResolver::new(&home, &[parent.to_str().unwrap()]);
+        assert_eq!(r.root(&format!("{proj}/src"), ""), None);
+        assert!(!within("/usrx/a", "/usr") && within("/usr/a", "/usr") && within("/usr", "/usr"));
+        assert!(within("/tmp/.mount_bbX1/resources", "/tmp/.mount_*"));
+        assert_eq!(r.find_marker_up("/"), None, "/ is never a project");
+    }
+
+    #[test]
+    fn home_is_a_ceiling_and_system_prefixes_spare_a_home_below_them() {
+        let base = fake_home("ceiling");
+        fs::write(format!("{base}/package.json"), "{}").unwrap();
+        let home = format!("{base}/home");
+        fs::create_dir_all(format!("{home}/notes")).unwrap();
+        let r = ProjectResolver::new(&home, &[&base]);
+        assert_eq!(
+            r.find_marker_up(&format!("{home}/notes")),
+            None,
+            "no walk above home"
+        );
+        assert_eq!(r.find_marker_up(&home), None);
+        fs::write(format!("{home}/notes/Makefile"), "").unwrap();
+        assert_eq!(
+            r.find_marker_up(&format!("{home}/notes")),
+            Some(format!("{home}/notes")),
+            "home under an excluded prefix still has projects"
         );
     }
 
