@@ -156,17 +156,24 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("memo-utf8-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("abcdefghijklmnü-demo");
-        let sleep = ["/usr/bin/sleep", "/bin/sleep"]
-            .into_iter()
-            .find(|p| std::path::Path::new(p).exists())
-            .expect("sleep binary");
-        std::fs::copy(sleep, &exe).unwrap();
+        // A renamed shell blocked on a builtin `read`. Coreutils `sleep` will
+        // not do: multi-call builds (uutils on Ubuntu 26.04) dispatch on
+        // argv[0] and exit at once under another name, leaving a zombie.
+        std::fs::copy("/bin/sh", &exe).unwrap();
         let mut child = std::process::Command::new(&exe)
-            .arg("30")
+            .args(["-c", "read line"])
+            .stdin(std::process::Stdio::piped())
             .spawn()
-            .expect("spawn renamed sleep");
-        std::thread::sleep(std::time::Duration::from_millis(100));
+            .expect("spawn renamed shell");
         let pid = child.id() as i32;
+        // Wait until the exec is visible: comm is the new name's first 15 bytes.
+        let comm = format!("/proc/{pid}/comm");
+        for _ in 0..200 {
+            if std::fs::read(&comm).is_ok_and(|c| c.starts_with(b"abcdefghijklmn")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let processes = Processes.collect(true);
         let _ = child.kill();
         let _ = child.wait();
