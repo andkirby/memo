@@ -20,15 +20,17 @@ impl Token {
 }
 
 /// Start time (field 22) from a `/proc/<pid>/stat` line. `comm` (field 2)
-/// may contain spaces and parentheses, so fields are counted after the last
-/// `)`: field 3 is the first one there.
-pub fn parse_start_time(stat: &str) -> Option<u64> {
-    let (_, rest) = stat.rsplit_once(')')?;
+/// may contain spaces, parentheses and bytes that are not UTF-8, so fields
+/// are counted after the last `)`: field 3 is the first one there. Only that
+/// numeric suffix is decoded.
+pub fn parse_start_time(stat: &[u8]) -> Option<u64> {
+    let close = stat.iter().rposition(|&b| b == b')')?;
+    let rest = std::str::from_utf8(&stat[close + 1..]).ok()?;
     rest.split_whitespace().nth(22 - 3)?.parse().ok()
 }
 
 fn start_time(pid: i32) -> Option<u64> {
-    parse_start_time(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    parse_start_time(&fs::read(format!("/proc/{pid}/stat")).ok()?)
 }
 
 pub fn capture_identities() -> Identities {
@@ -102,10 +104,17 @@ mod tests {
 
     #[test]
     fn stat_fields_survive_hostile_comm() {
-        let stat = "4242 (a) b (c)) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 \
+        let stat = b"4242 (a) b (c)) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 \
                     987654 1000 200";
         assert_eq!(parse_start_time(stat), Some(987_654));
-        assert_eq!(parse_start_time("garbage"), None);
+        assert_eq!(parse_start_time(b"garbage"), None);
+        // A comm cut inside a UTF-8 character ends in a lone lead byte.
+        let split = [
+            b"77 (abcdefghijklmn\xc3) S 1 77 77 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 ".as_slice(),
+            b"4242 1000 200",
+        ]
+        .concat();
+        assert_eq!(parse_start_time(&split), Some(4242));
     }
 
     #[test]

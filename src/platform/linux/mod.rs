@@ -148,4 +148,36 @@ mod tests {
         assert_eq!(app("uvicorn", "/usr/bin/python3.12"), "uvicorn");
         assert_eq!(app("cinnamon", "/usr/bin/cinnamon"), "cinnamon");
     }
+
+    /// An owned child whose 15-byte comm ends inside a UTF-8 character
+    /// still gets its full name and a termination identity.
+    #[test]
+    fn split_utf8_comm_keeps_name_and_identity() {
+        let dir = std::env::temp_dir().join(format!("memo-utf8-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("abcdefghijklmnü-demo");
+        let sleep = ["/usr/bin/sleep", "/bin/sleep"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .expect("sleep binary");
+        std::fs::copy(sleep, &exe).unwrap();
+        let mut child = std::process::Command::new(&exe)
+            .arg("30")
+            .spawn()
+            .expect("spawn renamed sleep");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let pid = child.id() as i32;
+        let processes = Processes.collect(true);
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let row = processes.iter().find(|p| p.pid == pid).expect("child row");
+        assert_eq!(row.name, "abcdefghijklmnü-demo");
+        assert_eq!(
+            row.termination_identity.map(|i| i.pid()),
+            Some(pid),
+            "identity despite a non-UTF-8 stat line"
+        );
+    }
 }
